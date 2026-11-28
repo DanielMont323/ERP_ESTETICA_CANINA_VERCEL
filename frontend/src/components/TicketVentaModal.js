@@ -69,6 +69,12 @@ export function datosTicket(venta) {
     // Anticipo que el cliente dio antes: el total no cambia, los pagos de hoy cubren el resto
     anticipo: Number(venta.anticipo?.monto) || 0,
     anticipoNota: venta.anticipo?.nota || '',
+    // Puntos de lealtad (solo ventas con cliente registradas con el programa)
+    puntos: venta.puntos && venta.customer ? {
+      usados: Number(venta.puntos.canjeados) || 0,
+      ganados: Number(venta.puntos.ganados) || 0,
+      saldo: Number(venta.puntos.saldoDespues) || 0
+    } : null,
     cancelada: venta.status === 'cancelada',
     notas: venta.notes || ''
   };
@@ -169,6 +175,7 @@ function dibujar(pdf, t, logo, ancho) {
   linea();
   fila('Subtotal', dinero(t.subtotal));
   if (t.descuento > 0) fila(t.descuentoEmpleado ? 'Descuento (20%)' : 'Descuento', `-${dinero(t.descuento)}`);
+  if (t.puntos?.usados > 0) fila('Pagado con puntos', `-${dinero(t.puntos.usados)}`);
   fila('TOTAL', dinero(t.total), { size: 11, bold: true });
   if (t.anticipo > 0) {
     fila('Anticipo', `-${dinero(t.anticipo)}`);
@@ -181,6 +188,13 @@ function dibujar(pdf, t, logo, ancho) {
   if (t.notas) {
     linea();
     texto(`Notas: ${t.notas}`, { size: 7 });
+  }
+  if (t.puntos) {
+    linea();
+    texto('PUNTOS BARBER DOG', { size: 8, bold: true, align: 'center' });
+    fila('Ganados en esta compra', String(t.puntos.ganados), { size: 8 });
+    if (t.puntos.usados > 0) fila('Usados', String(t.puntos.usados), { size: 8 });
+    fila('Su saldo', `${t.puntos.saldo} pts`, { size: 8, bold: true });
   }
   linea();
   texto('¡Gracias por su preferencia!', { size: 9, bold: true, align: 'center' });
@@ -287,6 +301,7 @@ const TicketVentaModal = ({ venta, onClose }) => {
             <hr className="border-dashed border-gray-400 my-2" />
             <div className="flex justify-between"><span>Subtotal</span><span>{dinero(t.subtotal)}</span></div>
             {t.descuento > 0 && <div className="flex justify-between"><span>{t.descuentoEmpleado ? 'Descuento (20%)' : 'Descuento'}</span><span>-{dinero(t.descuento)}</span></div>}
+            {t.puntos?.usados > 0 && <div className="flex justify-between"><span>Pagado con puntos</span><span>-{dinero(t.puntos.usados)}</span></div>}
             <div className="flex justify-between font-bold text-sm"><span>TOTAL</span><span>{dinero(t.total)}</span></div>
             {t.anticipo > 0 && (
               <>
@@ -298,6 +313,15 @@ const TicketVentaModal = ({ venta, onClose }) => {
             {t.pagos.map((p, k) => <div key={k} className="flex justify-between"><span>{p.metodo}</span><span>{dinero(p.monto)}</span></div>)}
             {t.cambio > 0 && <div className="flex justify-between"><span>Cambio</span><span>{dinero(t.cambio)}</span></div>}
             {t.notas && (<><hr className="border-dashed border-gray-400 my-2" /><p className="text-[11px]">Notas: {t.notas}</p></>)}
+            {t.puntos && (
+              <>
+                <hr className="border-dashed border-gray-400 my-2" />
+                <p className="text-center font-bold text-[11px]">PUNTOS BARBER DOG</p>
+                <div className="flex justify-between text-[11px]"><span>Ganados en esta compra</span><span>{t.puntos.ganados}</span></div>
+                {t.puntos.usados > 0 && <div className="flex justify-between text-[11px]"><span>Usados</span><span>{t.puntos.usados}</span></div>}
+                <div className="flex justify-between font-bold text-[11px]"><span>Su saldo</span><span>{t.puntos.saldo} pts</span></div>
+              </>
+            )}
             <hr className="border-dashed border-gray-400 my-2" />
             <p className="text-center font-bold">¡Gracias por su preferencia!</p>
           </div>

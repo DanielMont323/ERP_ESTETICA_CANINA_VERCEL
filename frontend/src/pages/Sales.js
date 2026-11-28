@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useKeyboardFormNavigation } from '../hooks/useKeyboardFormNavigation';
-import { salesAPI, productsAPI, servicesAPI, customersAPI, petsAPI, authAPI, remindersAPI, productCategoriesAPI } from '../services/api';
+import { salesAPI, productsAPI, servicesAPI, customersAPI, petsAPI, authAPI, remindersAPI, productCategoriesAPI, puntosAPI } from '../services/api';
 import { useSearchParams } from 'react-router-dom';
 import { avisarCambioRecordatorios } from '../helpers/alertasRecordatorios';
 import { etiqueta } from '../helpers/etiquetas';
@@ -91,6 +91,58 @@ const agruparItemsVenta = (items = []) => {
 
 // Anticipo que el cliente dio antes de la venta: no cambia el total, solo lo que se cobra hoy.
 const montoAnticipo = (v) => Math.max(0, Math.round((parseFloat(v) || 0) * 100) / 100);
+
+// Puntos de lealtad: 1 punto = $1, solo en artículos sin descuento (y sin descuento de empleado)
+const puntosEnteros = (v) => Math.max(0, Math.floor(parseFloat(v) || 0));
+const montoParaPuntos = (carrito, descuentoEmpleado) => (descuentoEmpleado ? 0 : Math.round(carrito
+  .filter(i => !((i.discountAmount || 0) > 0))
+  .reduce((s, i) => s + (i.subtotalAfterDiscount ?? (i.quantity * i.unitPrice)), 0) * 100) / 100);
+const NOMBRE_NIVEL = { bronce: 'Bronce', plata: 'Plata', oro: 'Oro' };
+
+// Bloque del formulario para usar puntos (venta nueva y edición)
+const CampoPuntos = ({ resumen, disponibles, valor, onValor, elegible, cargando }) => {
+  if (cargando) return <p className="text-xs text-gray-500">Consultando puntos del cliente…</p>;
+  if (!resumen) return null;
+  const usar = puntosEnteros(valor);
+  const maximo = Math.min(disponibles, Math.floor(elegible));
+  const ganaria = Math.floor(Math.max(0, elegible - usar) / 10 * (resumen.multiplicador || 1));
+  return (
+    <div className="border border-violet-200 bg-violet-50 dark:bg-dark-card dark:border-dark-border rounded-xl p-3 space-y-2" data-testid="campo-puntos">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="form-label mb-0">Puntos del cliente</span>
+        <span className="text-sm font-semibold text-violet-700 dark:text-violet-300">
+          {disponibles} pts · Nivel {NOMBRE_NIVEL[resumen.nivel] || resumen.nivel}
+        </span>
+      </div>
+      {disponibles > 0 && (
+        <div className="flex gap-2">
+          <input
+            type="number"
+            min="0"
+            step="1"
+            value={valor}
+            onChange={(e) => onValor(e.target.value)}
+            placeholder="Puntos a usar"
+            className="form-input"
+            aria-label="Puntos a usar"
+          />
+          <button type="button" className="btn btn-secondary whitespace-nowrap" onClick={() => onValor(String(maximo))} disabled={maximo <= 0}>
+            Usar {maximo}
+          </button>
+        </div>
+      )}
+      {usar > maximo && (
+        <p className="text-xs text-red-600">
+          {usar > disponibles ? `Solo tiene ${disponibles} puntos` : `Máximo ${maximo}: los puntos no aplican en artículos con descuento`}
+        </p>
+      )}
+      {usar > 0 && usar <= maximo && (
+        <p className="text-xs text-gray-700 dark:text-dark-text">Descuento por puntos: ${usar}.00 · Le quedarán {disponibles - usar} pts</p>
+      )}
+      <p className="text-xs text-gray-500">Con esta compra ganará aprox. {ganaria} pts</p>
+    </div>
+  );
+};
 
 // Bloque del formulario para capturar el anticipo (venta nueva y edición)
 const CampoAnticipo = ({ monto, nota, onMonto, onNota, total }) => {
@@ -186,6 +238,13 @@ const Sales = () => {
   const [anticipoNota, setAnticipoNota] = useState('');
   const [editAnticipo, setEditAnticipo] = useState('');
   const [editAnticipoNota, setEditAnticipoNota] = useState('');
+  // Puntos de lealtad (venta nueva y edición)
+  const [puntosUsar, setPuntosUsar] = useState('');
+  const [puntosCliente, setPuntosCliente] = useState(null);
+  const [cargandoPuntos, setCargandoPuntos] = useState(false);
+  const [editPuntosUsar, setEditPuntosUsar] = useState('');
+  const [editPuntosCliente, setEditPuntosCliente] = useState(null);
+  const [cargandoEditPuntos, setCargandoEditPuntos] = useState(false);
   const [amountReceived, setAmountReceived] = useState('');
   const [editAmountReceived, setEditAmountReceived] = useState('');
   const [saleDate, setSaleDate] = useState('');
@@ -549,9 +608,36 @@ const Sales = () => {
       const total = employeeDiscountApplied
         ? cart.reduce((sum, item) => sum + (item.quantity * item.unitPrice), 0) * 0.80
         : cart.reduce((sum, item) => sum + (item.subtotalAfterDiscount ?? (item.quantity * item.unitPrice)), 0);
-      setPayments([{ method: 'efectivo', amount: Math.max(0, Math.round((total - montoAnticipo(anticipo)) * 100) / 100) }]);
+      setPayments([{ method: 'efectivo', amount: Math.max(0, Math.round((total - montoAnticipo(anticipo) - puntosEnteros(puntosUsar)) * 100) / 100) }]);
     }
-  }, [cart, employeeDiscountApplied, anticipo]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [cart, employeeDiscountApplied, anticipo, puntosUsar]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Puntos del cliente seleccionado en la venta nueva
+  useEffect(() => {
+    setPuntosUsar('');
+    setPuntosCliente(null);
+    if (!selectedCustomer?._id) return;
+    let vigente = true;
+    setCargandoPuntos(true);
+    puntosAPI.getCliente(selectedCustomer._id)
+      .then(r => { if (vigente) setPuntosCliente(r.data.data); })
+      .catch(() => {})
+      .finally(() => { if (vigente) setCargandoPuntos(false); });
+    return () => { vigente = false; };
+  }, [selectedCustomer?._id]);
+
+  // Puntos del cliente en la edición: a su saldo se suman los que ya usó en esta misma venta
+  useEffect(() => {
+    setEditPuntosCliente(null);
+    if (!editCustomer?._id || !editingSale) return;
+    let vigente = true;
+    setCargandoEditPuntos(true);
+    puntosAPI.getCliente(editCustomer._id)
+      .then(r => { if (vigente) setEditPuntosCliente(r.data.data); })
+      .catch(() => {})
+      .finally(() => { if (vigente) setCargandoEditPuntos(false); });
+    return () => { vigente = false; };
+  }, [editCustomer?._id, editingSale?._id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Sincronizar pagos con el total del carrito en modo edición
   useEffect(() => {
@@ -561,9 +647,9 @@ const Sales = () => {
       const total = editEmployeeDiscountApplied
         ? editCart.reduce((sum, item) => sum + (item.quantity * item.unitPrice), 0) * 0.80
         : editCart.reduce((sum, item) => sum + (item.subtotalAfterDiscount ?? (item.quantity * item.unitPrice)), 0);
-      setEditPayments([{ method: 'efectivo', amount: Math.max(0, Math.round((total - montoAnticipo(editAnticipo)) * 100) / 100) }]);
+      setEditPayments([{ method: 'efectivo', amount: Math.max(0, Math.round((total - montoAnticipo(editAnticipo) - puntosEnteros(editPuntosUsar)) * 100) / 100) }]);
     }
-  }, [editCart, editEmployeeDiscountApplied, editAnticipo]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [editCart, editEmployeeDiscountApplied, editAnticipo, editPuntosUsar]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Manejo de teclas para navegación por teclado en buscador
   const handleSearchKeyDown = async (e) => {
@@ -741,7 +827,8 @@ const Sales = () => {
         discountValue: item.discountValue || 0,
         discountAmount: item.discountAmount || 0,
         subtotalBeforeDiscount: item.subtotalBeforeDiscount || (item.quantity * item.unitPrice),
-        subtotalAfterDiscount: item.subtotalAfterDiscount || (item.quantity * item.unitPrice),
+        // Se suma lo que se pagó con puntos: ese descuento se vuelve a aplicar con el campo de puntos
+        subtotalAfterDiscount: item.subtotalAfterDiscount != null ? Math.round((item.subtotalAfterDiscount + (item.descuentoPuntos || 0)) * 100) / 100 : (item.quantity * item.unitPrice),
         // Mascota asociada al item
         mascota: item.mascota?._id || item.mascota || '',
         // Campos de vacunación
@@ -759,6 +846,7 @@ const Sales = () => {
       setEditNotes(sale.notes || '');
       setEditAnticipo(sale.anticipo?.monto ? String(sale.anticipo.monto) : '');
       setEditAnticipoNota(sale.anticipo?.nota || '');
+      setEditPuntosUsar(sale.puntos?.canjeados ? String(sale.puntos.canjeados) : '');
       setEditAmountReceived(sale.amountReceived?.toString() || '');
       setEditEmployeeDiscountApplied(sale.employeeDiscountApplied || false);
       
@@ -839,12 +927,19 @@ const Sales = () => {
       ? Math.round((subtotal * 0.80) * 100) / 100
       : editCart.reduce((sum, item) => sum + (item.subtotalAfterDiscount ?? (item.quantity * item.unitPrice)), 0);
     const tolerance = 0.01;
-    if (montoAnticipo(editAnticipo) > totalVenta + tolerance) {
+    const puntosEdit = puntosEnteros(editPuntosUsar);
+    if (puntosEdit > 0) {
+      if (!editCustomer?._id) { toast.error('Para usar puntos la venta necesita un cliente'); return; }
+      const disponiblesEdit = (editPuntosCliente?.saldo || 0) + (String(editingSale?.customer?._id || editingSale?.customer || '') === String(editCustomer._id) ? (editingSale?.puntos?.canjeados || 0) : 0);
+      if (puntosEdit > disponiblesEdit) { toast.error(`El cliente solo tiene ${disponiblesEdit} puntos`); return; }
+      if (puntosEdit > montoParaPuntos(editCart, editEmployeeDiscountApplied) + tolerance) { toast.error('Los puntos no aplican en artículos con descuento'); return; }
+    }
+    if (montoAnticipo(editAnticipo) > totalVenta - puntosEdit + tolerance) {
       toast.error('El anticipo es mayor que el total de la venta');
       return;
     }
-    // Los pagos cubren solo lo que falta (total - anticipo)
-    const total = Math.round((totalVenta - montoAnticipo(editAnticipo)) * 100) / 100;
+    // Los pagos cubren solo lo que falta (total - puntos - anticipo)
+    const total = Math.round((totalVenta - montoAnticipo(editAnticipo) - puntosEdit) * 100) / 100;
     
     // Verificar si hay pagos en efectivo
     const hasCashPayment = editPayments.some(p => p.method === 'efectivo');
@@ -902,6 +997,7 @@ const Sales = () => {
         saleChannel: editSaleChannel,
         notes: editNotes,
         anticipo: montoAnticipo(editAnticipo) > 0 ? { monto: montoAnticipo(editAnticipo), nota: editAnticipoNota } : null,
+        ...(editingSale?.puntos && { puntosCanjear: puntosEdit }),
         ...(editSaleDate && { date: editSaleDate })
       };
 
@@ -929,6 +1025,8 @@ const Sales = () => {
     setEditNotes('');
     setEditAnticipo('');
     setEditAnticipoNota('');
+    setEditPuntosUsar('');
+    setEditPuntosCliente(null);
     setEditAmountReceived('');
     setEditSearchQuery('');
     setEditSearchResults([]);
@@ -1363,12 +1461,18 @@ const Sales = () => {
     // Validar pagos
     const totalPayments = payments.reduce((sum, p) => sum + p.amount, 0);
     const tolerance = 0.01;
-    if (montoAnticipo(anticipo) > calculateTotal() + tolerance) {
+    const puntosNueva = puntosEnteros(puntosUsar);
+    if (puntosNueva > 0) {
+      if (!selectedCustomer?._id) { toast.error('Para usar puntos la venta necesita un cliente'); return; }
+      if (puntosNueva > (puntosCliente?.saldo || 0)) { toast.error(`El cliente solo tiene ${puntosCliente?.saldo || 0} puntos`); return; }
+      if (puntosNueva > montoParaPuntos(cart, employeeDiscountApplied) + tolerance) { toast.error('Los puntos no aplican en artículos con descuento'); return; }
+    }
+    if (montoAnticipo(anticipo) > calculateTotal() - puntosNueva + tolerance) {
       toast.error('El anticipo es mayor que el total de la venta');
       return;
     }
-    // Los pagos cubren solo lo que falta (total - anticipo)
-    const total = Math.round((calculateTotal() - montoAnticipo(anticipo)) * 100) / 100;
+    // Los pagos cubren solo lo que falta (total - puntos - anticipo)
+    const total = Math.round((calculateTotal() - montoAnticipo(anticipo) - puntosNueva) * 100) / 100;
     
     // Verificar si hay pagos en efectivo
     const hasCashPayment = payments.some(p => p.method === 'efectivo');
@@ -1420,6 +1524,7 @@ const Sales = () => {
         customer: selectedCustomer?._id || null,
         notes,
         ...(montoAnticipo(anticipo) > 0 && { anticipo: { monto: montoAnticipo(anticipo), nota: anticipoNota } }),
+        ...(puntosNueva > 0 && { puntosCanjear: puntosNueva }),
         user: user?._id || null
       };
 
@@ -1484,6 +1589,7 @@ const Sales = () => {
       setNotes('');
       setAnticipo('');
       setAnticipoNota('');
+      setPuntosUsar('');
       setAmountReceived('');
       setSaleDate('');
       setSearchQuery('');
@@ -1774,6 +1880,7 @@ const Sales = () => {
                             <p className="mt-2 text-xs text-gray-500 dark:text-dark-textSecondary">
                               Atendió: {sale.user ? sale.user.name : 'Sin vendedor registrado'}
                               {sale.anticipo?.monto > 0 && <> · Anticipo {formatCurrency(sale.anticipo.monto)}{sale.anticipo.nota ? ` (${sale.anticipo.nota})` : ''}</>}
+                              {sale.puntos?.canjeados > 0 && <> · Puntos usados {sale.puntos.canjeados}</>}
                               {sale.cardCommission > 0 && <> · Comisión de tarjeta {formatCurrency(sale.cardCommission)}</>}
                               {sale.notes && <> · Nota: {sale.notes}</>}
                             </p>
@@ -2474,6 +2581,18 @@ const Sales = () => {
                         <span>Total:</span>
                         <span className="text-brand-burgundy">{formatCurrency(calculateTotal())}</span>
                       </div>
+                      {puntosEnteros(puntosUsar) > 0 && (
+                        <>
+                          <div className="flex justify-between text-violet-700 dark:text-violet-300">
+                            <span>Pagado con puntos:</span>
+                            <span className="font-medium">-{formatCurrency(puntosEnteros(puntosUsar))}</span>
+                          </div>
+                          <div className="flex justify-between font-bold">
+                            <span>Total a cobrar:</span>
+                            <span>{formatCurrency(calculateTotal() - puntosEnteros(puntosUsar))}</span>
+                          </div>
+                        </>
+                      )}
                       {userRole === 'admin' && (
                         <div className="pt-2 border-t border-gray-200 dark:border-dark-border">
                           <label className="flex items-center text-sm">
@@ -2506,12 +2625,23 @@ const Sales = () => {
                       </div>
                     </div>
 
+                    {selectedCustomer?._id && !(saleChannel === 'mercado_libre' && useManualFinancials) && (
+                      <CampoPuntos
+                        resumen={puntosCliente}
+                        cargando={cargandoPuntos}
+                        disponibles={puntosCliente?.saldo || 0}
+                        valor={puntosUsar}
+                        onValor={setPuntosUsar}
+                        elegible={montoParaPuntos(cart, employeeDiscountApplied)}
+                      />
+                    )}
+
                     <CampoAnticipo
                       monto={anticipo}
                       nota={anticipoNota}
                       onMonto={setAnticipo}
                       onNota={setAnticipoNota}
-                      total={calculateTotal()}
+                      total={calculateTotal() - puntosEnteros(puntosUsar)}
                     />
 
                     {/* Multiple Payments */}
@@ -2574,7 +2704,7 @@ const Sales = () => {
                             {(() => {
                               const totalCash = payments.filter(p => p.method === 'efectivo').reduce((sum, p) => sum + (p.amount || 0), 0);
                               const nonCashTotal = payments.filter(p => p.method !== 'efectivo').reduce((sum, p) => sum + (p.amount || 0), 0);
-                              const cashRequired = calculateTotal() - montoAnticipo(anticipo) - nonCashTotal;
+                              const cashRequired = calculateTotal() - montoAnticipo(anticipo) - puntosEnteros(puntosUsar) - nonCashTotal;
                               const change = totalCash - cashRequired;
                               return formatCurrency(Math.max(0, change));
                             })()}
@@ -3130,6 +3260,23 @@ const Sales = () => {
                       </div>
                     </div>
 
+                    {editingSale?.puntos && editCustomer?._id && (
+                      <CampoPuntos
+                        resumen={editPuntosCliente}
+                        cargando={cargandoEditPuntos}
+                        disponibles={(editPuntosCliente?.saldo || 0) + (String(editingSale?.customer?._id || editingSale?.customer || '') === String(editCustomer._id) ? (editingSale?.puntos?.canjeados || 0) : 0)}
+                        valor={editPuntosUsar}
+                        onValor={setEditPuntosUsar}
+                        elegible={montoParaPuntos(editCart, editEmployeeDiscountApplied)}
+                      />
+                    )}
+                    {puntosEnteros(editPuntosUsar) > 0 && (
+                      <div className="flex justify-between text-violet-700 dark:text-violet-300 font-medium">
+                        <span>Pagado con puntos:</span>
+                        <span>-{formatCurrency(puntosEnteros(editPuntosUsar))}</span>
+                      </div>
+                    )}
+
                     <CampoAnticipo
                       monto={editAnticipo}
                       nota={editAnticipoNota}
@@ -3137,7 +3284,7 @@ const Sales = () => {
                       onNota={setEditAnticipoNota}
                       total={(editEmployeeDiscountApplied
                         ? Math.round((editCart.reduce((sum, item) => sum + (item.subtotalBeforeDiscount || (item.quantity * item.unitPrice)), 0) * 0.80) * 100) / 100
-                        : editCart.reduce((sum, item) => sum + (item.subtotalAfterDiscount ?? (item.quantity * item.unitPrice)), 0))}
+                        : editCart.reduce((sum, item) => sum + (item.subtotalAfterDiscount ?? (item.quantity * item.unitPrice)), 0)) - puntosEnteros(editPuntosUsar)}
                     />
 
                     {/* Multiple Payments in Edit */}
@@ -3195,7 +3342,7 @@ const Sales = () => {
                             const total = editEmployeeDiscountApplied
                               ? editCart.reduce((sum, item) => sum + (item.quantity * item.unitPrice), 0) * 0.80
                               : editCart.reduce((sum, item) => sum + (item.subtotalAfterDiscount ?? (item.quantity * item.unitPrice)), 0);
-                            setEditPayments([{ method: 'efectivo', amount: Math.max(0, Math.round((total - montoAnticipo(editAnticipo)) * 100) / 100) }]);
+                            setEditPayments([{ method: 'efectivo', amount: Math.max(0, Math.round((total - montoAnticipo(editAnticipo) - puntosEnteros(editPuntosUsar)) * 100) / 100) }]);
                             toast.success(montoAnticipo(editAnticipo) > 0 ? 'Pagos ajustados a lo que falta por pagar' : 'Pagos ajustados al total actual');
                           }}
                           className="text-sm text-blue-600 hover:text-blue-800 underline"
@@ -3215,7 +3362,7 @@ const Sales = () => {
                               const totalCash = editPayments.filter(p => p.method === 'efectivo').reduce((sum, p) => sum + (p.amount || 0), 0);
                               const nonCashTotal = editPayments.filter(p => p.method !== 'efectivo').reduce((sum, p) => sum + (p.amount || 0), 0);
                               const total = editCart.reduce((sum, item) => sum + (item.subtotalAfterDiscount ?? (item.quantity * item.unitPrice)), 0);
-                              const cashRequired = total - montoAnticipo(editAnticipo) - nonCashTotal;
+                              const cashRequired = total - montoAnticipo(editAnticipo) - puntosEnteros(editPuntosUsar) - nonCashTotal;
                               const change = totalCash - cashRequired;
                               return formatCurrency(Math.max(0, change));
                             })()}

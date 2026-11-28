@@ -139,7 +139,34 @@ async function construirBandeja({ vista = 'pendientes', ahora = new Date() } = {
     }
   }
 
-  const items = [...manuales.map(r => deManual(r, ahora)), ...deCarnets];
+  // Puntos de lealtad que se reinician en los próximos 15 días (se calculan; no se guardan)
+  const dePuntos = [];
+  if (vista !== 'completados') {
+    const puntos = require('./puntos');
+    await puntos.mantenimiento();
+    const ahoraTepic = new Date(ahora.getTime() - OFFSET_TEPIC_MS);
+    for (const { cliente, vence } of await puntos.porVencer(ahoraTepic)) {
+      dePuntos.push({
+        id: `puntos-${cliente._id}-${diaDe(vence)}`,
+        origen: 'puntos',
+        tipo: 'puntos',
+        titulo: `Puntos por vencer: ${cliente.name} (${cliente.puntos.saldo} pts)`,
+        descripcion: `Avísale que los use antes del ${diaDe(vence).split('-').reverse().join('/')}: ese día su saldo vuelve a 0.`,
+        fecha: vence,
+        dia: diaDe(vence),
+        prioridad: 'media',
+        status: 'pendiente',
+        estado: estadoPorFecha(vence, ahora),
+        completado: null,
+        duenoNotificado: null,
+        puedeNotificarDueno: false,
+        dueno: { id: cliente._id, nombre: cliente.name, telefono: cliente.phone || null },
+        puntos: cliente.puntos.saldo
+      });
+    }
+  }
+
+  const items = [...manuales.map(r => deManual(r, ahora)), ...deCarnets, ...dePuntos];
   items.sort((a, b) => {
     if (a.estado === 'completado' && b.estado === 'completado') {
       return new Date(b.completado?.fecha || b.fecha) - new Date(a.completado?.fecha || a.fecha);

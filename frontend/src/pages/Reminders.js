@@ -34,6 +34,7 @@ const TIPOS = [
   { id: 'todos', texto: 'Todos los tipos' },
   { id: 'pago', texto: 'Pagos' },
   { id: 'vacunas', texto: 'Vacunas y desparasitantes' },
+  { id: 'puntos', texto: 'Puntos por vencer' },
   { id: 'otros', texto: 'Otros' }
 ];
 const VISTAS = [
@@ -112,7 +113,7 @@ const Bandeja = ({ items, conteo, vista, setVista, filtroTipo, setFiltroTipo, ho
                 <div className="flex flex-wrap items-center gap-2 text-sm text-gray-600 dark:text-dark-textSecondary">
                   <span className="inline-flex items-center">
                     <Calendar className="h-4 w-4 mr-1" />
-                    {item.origen === 'carnet' ? 'Próxima dosis: ' : ''}{formatCalendarDate(item.fecha)}
+                    {item.origen === 'carnet' ? 'Próxima dosis: ' : item.origen === 'puntos' ? 'Se reinician: ' : ''}{formatCalendarDate(item.fecha)}
                   </span>
                   <span className="badge badge-gray">{etiqueta(item.tipo)}</span>
                   {manual && item.prioridad && <span className="badge badge-gray">Prioridad {item.prioridad}</span>}
@@ -132,7 +133,8 @@ const Bandeja = ({ items, conteo, vista, setVista, filtroTipo, setFiltroTipo, ho
                 {!pendiente && <p className="text-xs text-gray-500 dark:text-dark-textSecondary">{textoCompletado(item.completado)}</p>}
 
                 <div className="flex flex-wrap items-center gap-2 pt-1">
-                  {pendiente && (
+                  {/* Puntos por vencer: es solo un aviso; desaparece solo cuando el saldo se reinicia */}
+                  {pendiente && item.origen !== 'puntos' && (
                     <button onClick={() => onCompletar(item)} disabled={ocupado === item.id} className="btn btn-sm btn-success inline-flex items-center gap-1">
                       <CheckCircle className="h-4 w-4" /> Completar
                     </button>
@@ -256,7 +258,8 @@ const Reminders = () => {
     .filter(i => filtroTipo === 'todos'
       || (filtroTipo === 'pago' && i.tipo === 'pago')
       || (filtroTipo === 'vacunas' && (i.tipo === 'vacuna' || i.tipo === 'desparasitante'))
-      || (filtroTipo === 'otros' && !['pago', 'vacuna', 'desparasitante'].includes(i.tipo)))
+      || (filtroTipo === 'puntos' && i.tipo === 'puntos')
+      || (filtroTipo === 'otros' && !['pago', 'vacuna', 'desparasitante', 'puntos'].includes(i.tipo)))
     .filter(i => !texto || i.titulo?.toLowerCase().includes(texto) || i.descripcion?.toLowerCase().includes(texto))
     .map(i => (i.origen === 'manual' ? { ...i, original: aFormulario(i) } : i));
   const conteoVista = { retrasado: 0, hoy: 0, pendiente: 0, completado: 0 };

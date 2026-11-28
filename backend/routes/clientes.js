@@ -3,6 +3,9 @@ const Cliente = require('../models/Cliente');
 const Mascota = require('../models/Mascota');
 const router = express.Router();
 
+// Los puntos, el código de recomendación y quién lo recomendó solo se cambian desde /api/puntos
+const sinCamposDePuntos = ({ puntos, codigoReferido, referidoPor, ...resto } = {}) => resto;
+
 // @route   GET /api/clientes
 // @desc    Obtener todos los clientes
 router.get('/', async (req, res) => {
@@ -92,7 +95,7 @@ router.get('/:id', async (req, res) => {
 // @desc    Crear nuevo cliente
 router.post('/', async (req, res) => {
   try {
-    const cliente = await Cliente.create(req.body);
+    const cliente = await Cliente.create(sinCamposDePuntos(req.body));
     
     res.status(201).json({
       success: true,
@@ -126,7 +129,7 @@ router.put('/:id', async (req, res) => {
   try {
     const cliente = await Cliente.findByIdAndUpdate(
       req.params.id,
-      req.body,
+      sinCamposDePuntos(req.body),
       { new: true, runValidators: true }
     );
     

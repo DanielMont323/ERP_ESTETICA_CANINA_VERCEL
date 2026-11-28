@@ -17,6 +17,7 @@ import {
   Calendar,
   BarChart3,
   Settings,
+  Star,
   LogOut,
   Menu,
   X,
@@ -121,6 +122,7 @@ const Layout = () => {
       titulo: 'Clientes y mascotas',
       items: [
         { name: 'Clientes', href: '/customers', icon: Users, shortcut: 'F6' },
+        { name: 'Puntos', href: '/puntos', icon: Star },
         { name: 'Mascotas', href: '/pets', icon: Heart, shortcut: 'F7' },
         { name: 'Carnet de vacunación', href: '/vaccination-cards', icon: Syringe },
         ...(esAdmin ? [{ name: 'Catálogo de vacunas', href: '/vaccines-catalog', icon: Syringe, shortcut: 'F8' }] : []),

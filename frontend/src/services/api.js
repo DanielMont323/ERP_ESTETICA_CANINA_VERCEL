@@ -301,4 +301,15 @@ export const reportsAPI = {
   }),
 };
 
+// Programa de puntos de lealtad
+export const puntosAPI = {
+  getConfig: () => api.get('/puntos/config'),
+  cambiarPin: (pin) => api.put('/puntos/config/pin', { pin }),
+  getCliente: (id) => api.get(`/puntos/cliente/${id}`),
+  ajuste: (id, data) => api.post(`/puntos/cliente/${id}/ajuste`, data),
+  redes: (id, data) => api.post(`/puntos/cliente/${id}/redes`, data),
+  asignarReferido: (id, codigo) => api.put(`/puntos/cliente/${id}/referido`, { codigo }),
+  reporte: (params) => api.get('/puntos/reporte', { params }),
+};
+
 export default api;

@@ -34,3 +34,9 @@ test('no junta el mismo artículo con distinto precio', () => {
   const t = datosTicket({ _id: 'x', items: [linea(transporte, 10, null), linea(transporte, 12, null)] });
   expect(t.items.map(i => i.cantidad)).toEqual([1, 1]);
 });
+
+test('los puntos salen en el ticket: usados, ganados y saldo', () => {
+  const t = datosTicket({ _id: 'x', customer: { name: 'Ana' }, items: [linea(transporte, 500, null)], subtotal: 500, total: 450, puntos: { canjeados: 50, ganados: 45, saldoDespues: 120 } });
+  expect(t.puntos).toEqual({ usados: 50, ganados: 45, saldo: 120 });
+  expect(datosTicket({ _id: 'y', items: [], puntos: { canjeados: 0, ganados: 0 } }).puntos).toBeNull();
+});

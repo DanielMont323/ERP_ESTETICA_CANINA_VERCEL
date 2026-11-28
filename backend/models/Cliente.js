@@ -42,6 +42,23 @@ const clienteSchema = new mongoose.Schema({
     type: Boolean,
     default: true
   },
+  // --- Programa de puntos (campos nuevos autorizados el 2026-11-28; los clientes anteriores no los tienen) ---
+  // saldo: suma de sus movimientos de puntos. cicloInicio: día en que empezó su ciclo de 6 meses
+  // (al terminar, el saldo vuelve a 0 y el siguiente ciclo empieza ese mismo día).
+  puntos: {
+    saldo: { type: Number },
+    cicloInicio: { type: Date }
+  },
+  // Código para recomendar a otros clientes y quién recomendó a este cliente
+  codigoReferido: {
+    type: String,
+    trim: true,
+    uppercase: true
+  },
+  referidoPor: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Cliente'
+  },
   createdAt: {
     type: Date,
     default: Date.now

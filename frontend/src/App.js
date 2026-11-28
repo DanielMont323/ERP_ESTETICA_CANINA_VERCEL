@@ -10,6 +10,7 @@ import Products from './pages/Products';
 import Sales from './pages/Sales';
 import Purchases from './pages/Purchases';
 import Customers from './pages/Customers';
+import Puntos from './pages/Puntos';
 import Pets from './pages/Pets';
 import Services from './pages/Services';
 import Suppliers from './pages/Suppliers';
@@ -90,6 +91,7 @@ function App() {
                 <Route path="sales" element={<Sales />} />
                 <Route path="purchases" element={<Purchases />} />
                 <Route path="customers" element={<Customers />} />
+                <Route path="puntos" element={<Puntos />} />
                 <Route path="pets" element={<Pets />} />
                 <Route path="vaccination-cards" element={<VaccinationCards />} />
                 <Route path="vaccines-catalog" element={<VaccinesCatalog />} />

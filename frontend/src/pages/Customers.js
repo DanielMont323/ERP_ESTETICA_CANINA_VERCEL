@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useKeyboardFormNavigation } from '../hooks/useKeyboardFormNavigation';
 import { useEscapeKey } from '../hooks/useEscapeKey';
-import { customersAPI, salesAPI } from '../services/api';
+import { customersAPI, salesAPI, puntosAPI } from '../services/api';
+import PuntosClienteModal from '../components/PuntosClienteModal';
 import { formatCalendarDate } from '../helpers/dateUtils';
 import toast from 'react-hot-toast';
 import { alDobleClic, TITULO_DOBLE_CLIC } from '../helpers/dobleClic';
@@ -19,7 +20,8 @@ import {
   MapPin,
   ChevronDown,
   ChevronUp,
-  ShoppingCart
+  ShoppingCart,
+  Star
 } from 'lucide-react';
 
 const Customers = () => {
@@ -38,6 +40,8 @@ const Customers = () => {
   const [editingCustomer, setEditingCustomer] = useState(null);
   const [expandedCustomerId, setExpandedCustomerId] = useState(null);
   const [customerSales, setCustomerSales] = useState({});
+  const [puntosDe, setPuntosDe] = useState(null); // cliente cuyo panel de puntos está abierto
+  const [codigoRecomendacion, setCodigoRecomendacion] = useState('');
   const [loadingSales, setLoadingSales] = useState({});
   const [formData, setFormData] = useState({
     name: '',
@@ -109,12 +113,23 @@ const Customers = () => {
         await customersAPI.update(editingCustomer._id, formData);
         toast.success('Cliente actualizado correctamente');
       } else {
-        await customersAPI.create(formData);
+        const creado = await customersAPI.create(formData);
         toast.success('Cliente creado correctamente');
+        // Código de quien lo recomendó (opcional): se registra aparte; si falla, el cliente ya quedó creado
+        const nuevoId = creado.data?.data?._id;
+        if (codigoRecomendacion.trim() && nuevoId) {
+          try {
+            const r = await puntosAPI.asignarReferido(nuevoId, codigoRecomendacion.trim());
+            toast.success(`Recomendado por ${r.data.data.referidoPor.name}`);
+          } catch (err) {
+            toast.error(err.response?.data?.message || 'No se pudo registrar el código de recomendación');
+          }
+        }
       }
 
       setShowModal(false);
       setEditingCustomer(null);
+      setCodigoRecomendacion('');
       resetForm();
       fetchCustomers();
     } catch (error) {
@@ -245,6 +260,7 @@ const Customers = () => {
               <div className="flex items-start justify-between">
                 <div className="flex-1">
                   <h3 className="text-lg font-medium text-gray-900 dark:text-dark-text">{customer.name}</h3>
+                  {customer.puntos?.saldo > 0 && (<span className="badge badge-info mt-1 inline-flex items-center gap-1"><Star className="h-3 w-3" />{customer.puntos.saldo} pts</span>)}
                   <div className="mt-2 space-y-1">
                     <div className="flex items-center text-sm text-gray-600 dark:text-dark-textSecondary">
                       <Phone className="h-4 w-4 mr-2" />
@@ -284,6 +300,14 @@ const Customers = () => {
                   )}
                 </div>
                 <div className="flex items-center space-x-2">
+                  <button
+                    onClick={() => setPuntosDe(customer)}
+                    className="text-violet-600 hover:text-violet-800"
+                    title="Puntos"
+                    aria-label="Puntos"
+                  >
+                    <Star className="h-4 w-4" />
+                  </button>
                   <button
                     onClick={() => toggleExpand(customer._id)}
                     className="text-brand-burgundy hover:text-primary-900"
@@ -428,6 +452,20 @@ const Customers = () => {
                     />
                   </div>
                   
+                  {!editingCustomer && (
+                    <div className="md:col-span-2">
+                      <label className="form-label">Código de quien lo recomendó (opcional)</label>
+                      <input
+                        type="text"
+                        value={codigoRecomendacion}
+                        onChange={(e) => setCodigoRecomendacion(e.target.value.toUpperCase())}
+                        className="form-input font-mono"
+                        placeholder="Ej. ANA7K2P"
+                      />
+                      <p className="text-xs text-gray-500 mt-1">Con su primera compra, él y quien lo recomendó ganan 5 puntos.</p>
+                    </div>
+                  )}
+
                   <div className="md:col-span-2">
                     <label className="form-label">Notas</label>
                     <textarea
@@ -467,6 +505,8 @@ const Customers = () => {
           </div>
         </div>
       )}
+      {puntosDe && <PuntosClienteModal cliente={puntosDe} onClose={() => { setPuntosDe(null); fetchCustomers(); }} />}
+
       {/* Delete Confirmation Modal */}
       <ConfirmModal
         isOpen={showDeleteModal}

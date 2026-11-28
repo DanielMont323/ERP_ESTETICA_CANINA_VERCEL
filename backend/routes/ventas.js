@@ -19,6 +19,9 @@ const { validarSincronizacionStockCapas } = require('../helpers/validarSincroniz
 const { revertirHistorialMedicoYCarnet } = require('../helpers/revertirHistorialMedicoYCarnet');
 const { actualizarHistorialMedicoYCarnet } = require('../helpers/actualizarHistorialMedicoYCarnet');
 const { prepararDosisVenta, sincronizarCarnetVenta } = require('../helpers/carnetVentaEditada');
+const puntos = require('../helpers/puntos');
+const MovimientoPuntos = require('../models/MovimientoPuntos');
+const MovimientoPuntosVenta = (ventaId, session) => MovimientoPuntos.exists({ venta: ventaId }).session(session);
 const router = express.Router();
 
 // Texto de búsqueda -> regex segura que ignora acentos (ricardo encuentra Ricardo; ramon encuentra Ramón)
@@ -271,11 +274,15 @@ const porCobrarDe = (venta) => Math.round(((venta.total || 0) - (venta.anticipo?
 router.post('/', authenticateToken, async (req, res) => {
   try {
     const { items, paymentMethod, payments, customer, mascota, notes, amountReceived, saleChannel, commission, subtotal, total, netIncome, date, manualFinancials, employeeDiscountApplied, employeeDiscountPercentage } = req.body;
-    let anticipo;
+    let anticipo, puntosCanjear;
     try {
       anticipo = leerAnticipo(req.body.anticipo);
+      puntosCanjear = puntos.leerCanje(req.body.puntosCanjear);
     } catch (e) {
       return res.status(e.httpStatus || 400).json({ success: false, message: e.message });
+    }
+    if (puntosCanjear > 0 && !customer) {
+      return res.status(400).json({ success: false, message: 'Para usar puntos la venta necesita un cliente' });
     }
 
     console.log('DEBUG req.body.employeeDiscountApplied:', employeeDiscountApplied);
@@ -642,6 +649,7 @@ router.post('/', authenticateToken, async (req, res) => {
         notes,
         commission,
         ...(anticipo && { anticipo }),
+        puntos: { canjeados: puntosCanjear },
         status: 'completada',
         fifoTracked: true,
         ...(date && { date: new Date(date) }),
@@ -929,6 +937,9 @@ router.post('/', authenticateToken, async (req, res) => {
         }
       }
 
+      // 10.5 Puntos de lealtad: cobrar los usados, sumar los ganados y bono de referido
+      await puntos.sincronizarVenta(ventaDoc, { session, usuario: req.user, nueva: true });
+
       // 11. Commit de la transacción
       await session.commitTransaction();
       session.endSession();
@@ -1080,7 +1091,7 @@ router.put('/:id', authenticateToken, async (req, res) => {
     }
 
     // Campos sensibles que solo admin puede modificar
-    const sensitiveFields = ['items', 'total', 'commission', 'discount', 'customer', 'mascota', 'amountReceived', 'change', 'paymentMethod', 'saleChannel', 'employeeDiscountApplied', 'employeeDiscountPercentage', 'payments', 'date', 'anticipo'];
+    const sensitiveFields = ['items', 'total', 'commission', 'discount', 'customer', 'mascota', 'amountReceived', 'change', 'paymentMethod', 'saleChannel', 'employeeDiscountApplied', 'employeeDiscountPercentage', 'payments', 'date', 'anticipo', 'puntosCanjear'];
     const hasSensitiveFields = sensitiveFields.some(field => req.body[field] !== undefined);
 
     if (hasSensitiveFields) {
@@ -1281,6 +1292,18 @@ router.put('/:id', authenticateToken, async (req, res) => {
         const anticipo = leerAnticipo(req.body.anticipo);
         venta.anticipo = anticipo || undefined;
       }
+      // Puntos usados: solo en ventas registradas con el programa de puntos (las anteriores no participan)
+      if (req.body.puntosCanjear !== undefined) {
+        const canjear = puntos.leerCanje(req.body.puntosCanjear);
+        if (!venta.puntos && canjear > 0) {
+          throw Object.assign(new Error('Esta venta es anterior al programa de puntos; no se le pueden aplicar puntos'), { httpStatus: 400 });
+        }
+        if (venta.puntos) venta.puntos.canjeados = canjear;
+      }
+      // Recalcular el total con los cambios (incluye el descuento por puntos) antes de validar los pagos
+      if (!(venta.saleChannel === 'mercado_libre' && venta.manualFinancials === true)) {
+        venta.recalcularTotales();
+      }
       const porCobrar = porCobrarDe(venta);
       if (porCobrar < -0.01) {
         await session.abortTransaction();
@@ -1384,6 +1407,13 @@ router.put('/:id', authenticateToken, async (req, res) => {
     // 12. Guardar venta
     await venta.save({ session });
 
+    // 12.2 Puntos de lealtad: ajustar usados/ganados a la venta editada (si cambió el cliente, se
+    // le devuelven/quitan al anterior). Las ventas anteriores al programa no tienen puntos.
+    if (venta.puntos || (await MovimientoPuntosVenta(venta._id, session))) {
+      if (!venta.puntos) venta.puntos = { canjeados: 0 };
+      await puntos.sincronizarVenta(venta, { session, usuario: req.user });
+    }
+
     // 12.5 Carnet: corregir la próxima dosis de las aplicaciones de esta venta o agregar las que falten
     if (unidadesCarnet && unidadesCarnet.length) {
       await sincronizarCarnetVenta({ venta, unidades: unidadesCarnet, customer: venta.customer, session });
@@ -1458,6 +1488,11 @@ router.delete('/:id', authenticateToken, requireAdmin, async (req, res) => {
     // Actualizar status
     venta.status = 'cancelada';
     await venta.save({ session });
+
+    // Puntos: se devuelven los usados y se quitan los ganados (sin dejar el saldo negativo)
+    if (venta.puntos) {
+      await puntos.sincronizarVenta(venta, { session, usuario: req.user });
+    }
 
     await session.commitTransaction();
     session.endSession();
