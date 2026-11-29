@@ -92,6 +92,9 @@ const agruparItemsVenta = (items = []) => {
 // Anticipo que el cliente dio antes de la venta: no cambia el total, solo lo que se cobra hoy.
 const montoAnticipo = (v) => Math.max(0, Math.round((parseFloat(v) || 0) * 100) / 100);
 
+// Mascota en los selectores de la venta: nombre, raza y peso (para cobrar según el tamaño)
+const etiquetaMascota = (p) => (p ? `${p.name || ''}${p.breed ? ` - ${p.breed}` : ''}${p.weight ? ` · ${p.weight} kg` : ''}` : '');
+
 // Puntos de lealtad: 1 punto = $1, solo en artículos sin descuento (y sin descuento de empleado)
 const puntosEnteros = (v) => Math.max(0, Math.floor(parseFloat(v) || 0));
 const montoParaPuntos = (carrito, descuentoEmpleado) => (descuentoEmpleado ? 0 : Math.round(carrito
@@ -2436,7 +2439,7 @@ const Sales = () => {
                                             <option value="">Seleccionar mascota...</option>
                                             {pets.map(pet => (
                                               <option key={pet._id} value={pet._id}>
-                                                {pet.name} - {pet.breed}
+                                                {etiquetaMascota(pet)}
                                               </option>
                                             ))}
                                           </select>
@@ -2456,7 +2459,7 @@ const Sales = () => {
                                     <Autocomplete
                                       placeholder={showMascotaObligatorio ? 'Seleccionar mascota...' : 'Sin mascota'}
                                       localOptions={pets}
-                                      displayValue={(item) => `${item.name} - ${item.breed}`}
+                                      displayValue={etiquetaMascota}
                               getOptionValue={(item) => item._id}
                               value={pets.find(p => p._id === item.mascota) || null}
                               onChange={(value) => {
@@ -2492,7 +2495,7 @@ const Sales = () => {
                                         <Autocomplete
                                           placeholder="Seleccionar mascota..."
                                           localOptions={pets}
-                                          displayValue={(p) => `${p.name} - ${p.breed}`}
+                                          displayValue={etiquetaMascota}
                                           getOptionValue={(p) => p._id}
                                           value={pets.find(p => p._id === item.mascotasUnidades?.[k + 1]) || null}
                                           onChange={(value) => {
@@ -2882,7 +2885,7 @@ const Sales = () => {
                           <option value="">Sin mascota</option>
                           {pets.map(pet => (
                             <option key={pet._id} value={pet._id}>
-                              {pet.name} ({pet.type})
+                              {etiquetaMascota(pet)}
                             </option>
                           ))}
                         </select>
@@ -3108,7 +3111,7 @@ const Sales = () => {
                                             <option value="">Seleccionar mascota...</option>
                                             {pets.map(pet => (
                                               <option key={pet._id} value={pet._id}>
-                                                {pet.name} - {pet.breed}
+                                                {etiquetaMascota(pet)}
                                               </option>
                                             ))}
                                           </select>
@@ -3168,7 +3171,7 @@ const Sales = () => {
                                       ) : (
                                         pets.map(pet => (
                                           <option key={pet._id} value={pet._id}>
-                                            {pet.name} - {pet.breed}
+                                            {etiquetaMascota(pet)}
                                           </option>
                                         ))
                                       )}
@@ -3208,7 +3211,7 @@ const Sales = () => {
                                         >
                                           <option value="">Seleccionar mascota...</option>
                                           {pets.map(pet => (
-                                            <option key={pet._id} value={pet._id}>{pet.name} - {pet.breed}</option>
+                                            <option key={pet._id} value={pet._id}>{etiquetaMascota(pet)}</option>
                                           ))}
                                         </select>
                                       </div>
