@@ -11,6 +11,7 @@ import Sales from './pages/Sales';
 import Purchases from './pages/Purchases';
 import Customers from './pages/Customers';
 import Puntos from './pages/Puntos';
+import Anticipos from './pages/Anticipos';
 import Pets from './pages/Pets';
 import Services from './pages/Services';
 import Suppliers from './pages/Suppliers';
@@ -89,6 +90,7 @@ function App() {
                 <Route path="products" element={<Products />} />
                 <Route path="product-categories" element={<ProductCategories />} />
                 <Route path="sales" element={<Sales />} />
+                <Route path="anticipos" element={<Anticipos />} />
                 <Route path="purchases" element={<Purchases />} />
                 <Route path="customers" element={<Customers />} />
                 <Route path="puntos" element={<Puntos />} />

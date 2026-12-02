@@ -179,7 +179,18 @@ const ventaSchema = new mongoose.Schema({
   anticipo: {
     type: new mongoose.Schema({
       monto: { type: Number, required: true, min: 0 },
-      nota: { type: String, trim: true }
+      nota: { type: String, trim: true },
+      // Anticipos registrados (colección anticipos) que se usaron en esta venta (autorizado 2026-12-02).
+      // monto = lo escrito a mano + la suma de estos. Las ventas anteriores no lo tienen.
+      aplicados: {
+        type: [new mongoose.Schema({
+          anticipo: { type: mongoose.Schema.Types.ObjectId, ref: 'Anticipo', required: true },
+          monto: { type: Number, required: true, min: 0 },
+          metodo: { type: String },
+          fecha: { type: Date }
+        }, { _id: false })],
+        default: undefined
+      }
     }, { _id: false }),
     default: undefined
   },

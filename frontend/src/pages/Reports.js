@@ -643,7 +643,8 @@ const Reports = () => {
         {salesSummary && salesSummary.salesByPaymentMethod && (
           <div className="card">
             <div className="card-header">
-              <h3 className="text-lg font-medium text-gray-600 dark:text-dark-textSecondary">VENTAS POR MÉTODO DE PAGO</h3>
+              <h3 className="text-lg font-medium text-gray-600 dark:text-dark-textSecondary">DINERO RECIBIDO POR MÉTODO DE PAGO</h3>
+              <p className="text-xs text-gray-500 dark:text-dark-textSecondary mt-1">Los anticipos cuentan el día que el cliente los dio; de cada venta solo cuenta lo que se cobró ese día.</p>
             </div>
             <div className="card-body">
               <ResponsiveContainer width="100%" height={300}>
@@ -675,7 +676,7 @@ const Reports = () => {
                     <span className="capitalize">{method._id}:</span>
                     <div className="text-right">
                       <span className="font-semibold">{formatCurrency(method.total)}</span>
-                      <span className="text-gray-500 dark:text-dark-textSecondary ml-2">({method.count} ventas)</span>
+                      <span className="text-gray-500 dark:text-dark-textSecondary ml-2">({method.count} {method.count === 1 ? 'movimiento' : 'movimientos'})</span>
                     </div>
                   </div>
                 ))}

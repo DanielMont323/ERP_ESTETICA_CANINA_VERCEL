@@ -12,7 +12,25 @@ const { startOfDayGMT7, endOfDayGMT7, toGMT7, createCalendarDate, formatCalendar
 const ExcelJS = require('exceljs');
 const { requireAdmin } = require('../middleware/auth');
 const { calcularRentabilidad } = require('../helpers/rentabilidad');
+const { dineroPorMetodo, sumarAMetodos } = require('../helpers/anticipos');
 const router = express.Router();
+
+// Dinero por método de pago, contando cada peso el día en que entró:
+// - los anticipos registrados cuentan el día que el cliente los dio (y las devoluciones restan ese día);
+// - de cada venta solo cuenta lo que se cobró ese día (total menos anticipo);
+// - lo anotado a mano como anticipo en una venta (sin registro) aparece como 'anticipo anotado'.
+async function anticiposEnMetodos(lista, rango, dateFilter) {
+  const [registrados, anotados] = await Promise.all([
+    dineroPorMetodo(rango),
+    Venta.aggregate([
+      { $match: { ...dateFilter, status: 'completada', 'anticipo.monto': { $gt: 0 } } },
+      { $project: { manual: { $subtract: ['$anticipo.monto', { $sum: { $ifNull: ['$anticipo.aplicados.monto', []] } }] } } },
+      { $match: { manual: { $gt: 0.001 } } },
+      { $group: { _id: 'anticipo anotado', total: { $sum: '$manual' }, count: { $sum: 1 } } }
+    ])
+  ]);
+  return sumarAMetodos(lista, [...registrados, ...anotados]);
+}
 
 // Los endpoints temporales de auditoría (audit-*) se quitaron: exponían datos del servidor
 // y de ventas sin necesidad. Para auditar se usan scripts de solo lectura contra la base.
@@ -397,7 +415,7 @@ router.get('/sales-summary', async (req, res) => {
       { $limit: 10 }
     ]);
 
-    const salesByPaymentMethod = await Venta.aggregate([
+    let salesByPaymentMethod = await Venta.aggregate([
       {
         $match: {
           ...dateFilter,
@@ -414,7 +432,7 @@ router.get('/sales-summary', async (req, res) => {
             $cond: {
               if: { $and: [{ $isArray: '$payments' }, { $gt: [{ $size: '$payments' }, 0] }] },
               then: '$payments',
-              else: [{ method: '$paymentMethod', amount: '$total' }]
+              else: [{ method: '$paymentMethod', amount: { $subtract: ['$total', { $ifNull: ['$anticipo.monto', 0] }] } }]
             }
           },
           // Calcular total de pagos no efectivo para distribuir correctamente el cambio
@@ -437,7 +455,7 @@ router.get('/sales-summary', async (req, res) => {
               else: {
                 $cond: {
                   if: { $ne: ['$paymentMethod', 'efectivo'] },
-                  then: '$total',
+                  then: { $subtract: ['$total', { $ifNull: ['$anticipo.monto', 0] }] },
                   else: 0
                 }
               }
@@ -453,7 +471,7 @@ router.get('/sales-summary', async (req, res) => {
           adjustedPaymentAmount: {
             $cond: {
               if: { $eq: ['$effectivePayments.method', 'efectivo'] },
-              then: { $subtract: ['$total', '$nonCashTotal'] },
+              then: { $subtract: [{ $subtract: ['$total', { $ifNull: ['$anticipo.monto', 0] }] }, '$nonCashTotal'] },
               else: '$effectivePayments.amount'
             }
           }
@@ -523,7 +541,7 @@ router.get('/sales-summary', async (req, res) => {
         salesByPeriod,
         topProducts,
         topServices,
-        salesByPaymentMethod,
+        salesByPaymentMethod: category ? salesByPaymentMethod : await anticiposEnMetodos(salesByPaymentMethod, rango, dateFilter),
         salesByChannel
       }
     });
@@ -619,7 +637,7 @@ router.get('/sales-behavior', async (req, res) => {
     const canalPrincipal = salesByChannel.length > 0 ? salesByChannel[0]._id : null;
 
     // Método de pago principal
-    const salesByPaymentMethod = await Venta.aggregate([
+    let salesByPaymentMethod = await Venta.aggregate([
       {
         $match: {
           ...dateFilter,
@@ -635,7 +653,7 @@ router.get('/sales-behavior', async (req, res) => {
             $cond: {
               if: { $and: [{ $isArray: '$payments' }, { $gt: [{ $size: '$payments' }, 0] }] },
               then: '$payments',
-              else: [{ method: '$paymentMethod', amount: '$total' }]
+              else: [{ method: '$paymentMethod', amount: { $subtract: ['$total', { $ifNull: ['$anticipo.monto', 0] }] } }]
             }
           },
           // Calcular total de pagos no efectivo para distribuir correctamente el cambio
@@ -658,7 +676,7 @@ router.get('/sales-behavior', async (req, res) => {
               else: {
                 $cond: {
                   if: { $ne: ['$paymentMethod', 'efectivo'] },
-                  then: '$total',
+                  then: { $subtract: ['$total', { $ifNull: ['$anticipo.monto', 0] }] },
                   else: 0
                 }
               }
@@ -674,7 +692,7 @@ router.get('/sales-behavior', async (req, res) => {
           adjustedPaymentAmount: {
             $cond: {
               if: { $eq: ['$effectivePayments.method', 'efectivo'] },
-              then: { $subtract: ['$total', '$nonCashTotal'] },
+              then: { $subtract: [{ $subtract: ['$total', { $ifNull: ['$anticipo.monto', 0] }] }, '$nonCashTotal'] },
               else: '$effectivePayments.amount'
             }
           }
@@ -689,6 +707,7 @@ router.get('/sales-behavior', async (req, res) => {
       },
       { $sort: { count: -1 } }
     ]);
+    salesByPaymentMethod = (await anticiposEnMetodos(salesByPaymentMethod, rango, dateFilter)).sort((a, b) => b.count - a.count);
 
     const metodoPagoPrincipal = salesByPaymentMethod.length > 0 ? salesByPaymentMethod[0]._id : null;
 

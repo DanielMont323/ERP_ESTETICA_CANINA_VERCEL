@@ -26,7 +26,8 @@ import {
   Box,
   ClipboardCheck,
   Sun,
-  Moon
+  Moon,
+  Wallet
 } from 'lucide-react';
 
 const Layout = () => {
@@ -115,6 +116,7 @@ const Layout = () => {
       items: [
         { name: 'Inicio', href: '/dashboard', icon: Home, shortcut: 'F1' },
         { name: 'Ventas', href: '/sales', icon: ShoppingCart, shortcut: 'F5' },
+        { name: 'Anticipos', href: '/anticipos', icon: Wallet },
         { name: 'Recordatorios', href: '/reminders', icon: Calendar },
       ]
     },

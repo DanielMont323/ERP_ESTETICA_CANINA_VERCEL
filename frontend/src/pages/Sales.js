@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useKeyboardFormNavigation } from '../hooks/useKeyboardFormNavigation';
-import { salesAPI, productsAPI, servicesAPI, customersAPI, petsAPI, authAPI, remindersAPI, productCategoriesAPI, puntosAPI } from '../services/api';
+import { salesAPI, productsAPI, servicesAPI, customersAPI, petsAPI, authAPI, remindersAPI, productCategoriesAPI, puntosAPI, anticiposAPI } from '../services/api';
 import { useSearchParams } from 'react-router-dom';
 import { avisarCambioRecordatorios } from '../helpers/alertasRecordatorios';
 import { etiqueta } from '../helpers/etiquetas';
@@ -91,6 +91,11 @@ const agruparItemsVenta = (items = []) => {
 
 // Anticipo que el cliente dio antes de la venta: no cambia el total, solo lo que se cobra hoy.
 const montoAnticipo = (v) => Math.max(0, Math.round((parseFloat(v) || 0) * 100) / 100);
+// Anticipos registrados del cliente (módulo Anticipos): lo que se aplica de los marcados, sin pasar de "maximo"
+const aplicadoRegistrado = (lista, sel, maximo) => Math.round(Math.max(0, Math.min(
+  (lista || []).filter(a => sel.includes(a._id)).reduce((s, a) => s + (a.restante || 0), 0),
+  maximo
+)) * 100) / 100;
 
 // Mascota en los selectores de la venta: nombre, raza y peso (para cobrar según el tamaño)
 const etiquetaMascota = (p) => (p ? `${p.name || ''}${p.breed ? ` - ${p.breed}` : ''}${p.weight ? ` · ${p.weight} kg` : ''}` : '');
@@ -148,11 +153,34 @@ const CampoPuntos = ({ resumen, disponibles, valor, onValor, elegible, cargando 
 };
 
 // Bloque del formulario para capturar el anticipo (venta nueva y edición)
-const CampoAnticipo = ({ monto, nota, onMonto, onNota, total }) => {
+const CampoAnticipo = ({ monto, nota, onMonto, onNota, total, registrados = [], seleccion = [], onSeleccion }) => {
   const valor = montoAnticipo(monto);
+  const aplicado = aplicadoRegistrado(registrados, seleccion, total - valor);
+  const saldoRegistrado = Math.round(registrados.reduce((s, a) => s + (a.restante || 0), 0) * 100) / 100;
+  const fmt = (n) => new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(n);
   return (
-    <div className="border border-amber-200 bg-amber-50 dark:bg-dark-card dark:border-dark-border rounded-xl p-3 space-y-2">
-      <label className="form-label mb-0">Anticipo recibido antes (opcional)</label>
+    <div className="border border-amber-200 bg-amber-50 dark:bg-dark-card dark:border-dark-border rounded-xl p-3 space-y-2" data-testid="campo-anticipo">
+      {registrados.length > 0 && (
+        <div className="space-y-1.5 pb-2 border-b border-amber-200 dark:border-dark-border" data-testid="anticipos-registrados">
+          <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">Este cliente tiene {fmt(saldoRegistrado)} de anticipo</p>
+          {registrados.map(a => (
+            <label key={a._id} className="flex items-start gap-2 text-sm text-gray-800 dark:text-dark-text cursor-pointer">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={seleccion.includes(a._id)}
+                onChange={(e) => onSeleccion(e.target.checked ? [...seleccion, a._id] : seleccion.filter(id => id !== a._id))}
+              />
+              <span>
+                <b>{fmt(a.restante)}</b> · {a.fecha ? formatCalendarDate(a.fecha) : ''} · {a.metodo}
+                {a.mascota?.name ? ` · ${a.mascota.name}` : ''}{a.nota ? ` · ${a.nota}` : ''}
+              </span>
+            </label>
+          ))}
+          {aplicado > 0 && <p className="text-xs text-gray-700 dark:text-dark-textSecondary">Se aplican {fmt(aplicado)} en esta venta{saldoRegistrado - aplicado > 0.009 ? `; le quedan ${fmt(saldoRegistrado - aplicado)} a favor` : ''}</p>}
+        </div>
+      )}
+      <label className="form-label mb-0">{registrados.length > 0 ? 'Otro anticipo no registrado (opcional)' : 'Anticipo recibido antes (opcional)'}</label>
       <input
         type="number"
         min="0"
@@ -163,22 +191,20 @@ const CampoAnticipo = ({ monto, nota, onMonto, onNota, total }) => {
         className="form-input"
       />
       {valor > 0 && (
-        <>
-          <input
-            type="text"
-            value={nota}
-            onChange={(e) => onNota(e.target.value)}
-            placeholder="Nota (ej. lo dio el 20/11 en efectivo)"
-            className="form-input"
-          />
-          {valor > total + 0.01 ? (
-            <p className="text-xs text-red-600">El anticipo es mayor que el total de la venta</p>
-          ) : (
-            <p className="text-sm font-medium text-gray-800 dark:text-dark-text">
-              Por pagar hoy: {new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(Math.round((total - valor) * 100) / 100)}
-            </p>
-          )}
-        </>
+        <input
+          type="text"
+          value={nota}
+          onChange={(e) => onNota(e.target.value)}
+          placeholder="Nota (ej. lo dio el 20/11 en efectivo)"
+          className="form-input"
+        />
+      )}
+      {valor > total + 0.01 ? (
+        <p className="text-xs text-red-600">El anticipo es mayor que el total de la venta</p>
+      ) : (valor > 0 || aplicado > 0) && (
+        <p className="text-sm font-medium text-gray-800 dark:text-dark-text">
+          Por pagar hoy: {fmt(Math.round((total - valor - aplicado) * 100) / 100)}
+        </p>
       )}
     </div>
   );
@@ -241,6 +267,11 @@ const Sales = () => {
   const [anticipoNota, setAnticipoNota] = useState('');
   const [editAnticipo, setEditAnticipo] = useState('');
   const [editAnticipoNota, setEditAnticipoNota] = useState('');
+  // Anticipos registrados del cliente (venta nueva y edición) y cuáles se aplican
+  const [anticiposCliente, setAnticiposCliente] = useState([]);
+  const [anticiposSel, setAnticiposSel] = useState([]);
+  const [editAnticiposCliente, setEditAnticiposCliente] = useState([]);
+  const [editAnticiposSel, setEditAnticiposSel] = useState([]);
   // Puntos de lealtad (venta nueva y edición)
   const [puntosUsar, setPuntosUsar] = useState('');
   const [puntosCliente, setPuntosCliente] = useState(null);
@@ -255,6 +286,17 @@ const Sales = () => {
   const searchInputRef = useRef(null);
   const formRef = useRef(null);
   const userRole = user?.role || 'user';
+
+  // Anticipo total de la venta (lo escrito a mano + lo que se aplica de los registrados).
+  // totalSinPuntos: total de la venta antes del descuento por puntos.
+  const anticipoNueva = (totalSinPuntos) => {
+    const manual = montoAnticipo(anticipo);
+    return Math.round((manual + aplicadoRegistrado(anticiposCliente, anticiposSel, totalSinPuntos - puntosEnteros(puntosUsar) - manual)) * 100) / 100;
+  };
+  const anticipoEdit = (totalSinPuntos) => {
+    const manual = montoAnticipo(editAnticipo);
+    return Math.round((manual + aplicadoRegistrado(editAnticiposCliente, editAnticiposSel, totalSinPuntos - puntosEnteros(editPuntosUsar) - manual)) * 100) / 100;
+  };
 
   // Venta abierta desde Recordatorios ("Se va a cobrar ahora"): llega en la URL el cliente, la mascota,
   // el producto de la dosis anterior y la aplicación del carnet cuyo recordatorio se cierra al cobrar.
@@ -611,9 +653,52 @@ const Sales = () => {
       const total = employeeDiscountApplied
         ? cart.reduce((sum, item) => sum + (item.quantity * item.unitPrice), 0) * 0.80
         : cart.reduce((sum, item) => sum + (item.subtotalAfterDiscount ?? (item.quantity * item.unitPrice)), 0);
-      setPayments([{ method: 'efectivo', amount: Math.max(0, Math.round((total - montoAnticipo(anticipo) - puntosEnteros(puntosUsar)) * 100) / 100) }]);
+      setPayments([{ method: 'efectivo', amount: Math.max(0, Math.round((total - anticipoNueva(total) - puntosEnteros(puntosUsar)) * 100) / 100) }]);
     }
-  }, [cart, employeeDiscountApplied, anticipo, puntosUsar]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [cart, employeeDiscountApplied, anticipo, puntosUsar, anticiposCliente, anticiposSel]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Anticipos registrados del cliente de la venta nueva: se marcan todos para aplicarse
+  useEffect(() => {
+    setAnticiposCliente([]);
+    setAnticiposSel([]);
+    if (!selectedCustomer?._id) return;
+    let vigente = true;
+    anticiposAPI.pendientesCliente(selectedCustomer._id)
+      .then(r => {
+        if (!vigente) return;
+        const lista = r.data.data || [];
+        setAnticiposCliente(lista);
+        setAnticiposSel(lista.map(a => a._id));
+        if (lista.length > 0) toast(`Este cliente tiene ${formatCurrency(r.data.saldo)} de anticipo`, { icon: '💰' });
+      })
+      .catch(() => {});
+    return () => { vigente = false; };
+  }, [selectedCustomer?._id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Anticipos en la edición: los pendientes del cliente más los que ya usa esta venta (con lo que usó)
+  useEffect(() => {
+    setEditAnticiposCliente([]);
+    setEditAnticiposSel([]);
+    if (!editCustomer?._id || !editingSale) return;
+    const mismoCliente = String(editingSale.customer?._id || editingSale.customer || '') === String(editCustomer._id);
+    const usados = mismoCliente ? (editingSale.anticipo?.aplicados || []) : [];
+    let vigente = true;
+    anticiposAPI.pendientesCliente(editCustomer._id)
+      .then(r => {
+        if (!vigente) return;
+        const lista = (r.data.data || []).map(a => ({ ...a }));
+        for (const u of usados) {
+          const id = String(u.anticipo?._id || u.anticipo);
+          const ya = lista.find(a => a._id === id);
+          if (ya) ya.restante = Math.round((ya.restante + u.monto) * 100) / 100;
+          else lista.push({ _id: id, restante: u.monto, fecha: u.fecha, metodo: u.metodo });
+        }
+        setEditAnticiposCliente(lista);
+        setEditAnticiposSel(usados.map(u => String(u.anticipo?._id || u.anticipo)));
+      })
+      .catch(() => {});
+    return () => { vigente = false; };
+  }, [editCustomer?._id, editingSale?._id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Puntos del cliente seleccionado en la venta nueva
   useEffect(() => {
@@ -650,9 +735,9 @@ const Sales = () => {
       const total = editEmployeeDiscountApplied
         ? editCart.reduce((sum, item) => sum + (item.quantity * item.unitPrice), 0) * 0.80
         : editCart.reduce((sum, item) => sum + (item.subtotalAfterDiscount ?? (item.quantity * item.unitPrice)), 0);
-      setEditPayments([{ method: 'efectivo', amount: Math.max(0, Math.round((total - montoAnticipo(editAnticipo) - puntosEnteros(editPuntosUsar)) * 100) / 100) }]);
+      setEditPayments([{ method: 'efectivo', amount: Math.max(0, Math.round((total - anticipoEdit(total) - puntosEnteros(editPuntosUsar)) * 100) / 100) }]);
     }
-  }, [editCart, editEmployeeDiscountApplied, editAnticipo, editPuntosUsar]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [editCart, editEmployeeDiscountApplied, editAnticipo, editPuntosUsar, editAnticiposCliente, editAnticiposSel]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Manejo de teclas para navegación por teclado en buscador
   const handleSearchKeyDown = async (e) => {
@@ -847,7 +932,8 @@ const Sales = () => {
       setEditPaymentMethod(sale.paymentMethod || 'efectivo');
       setEditSaleChannel(sale.saleChannel || 'local');
       setEditNotes(sale.notes || '');
-      setEditAnticipo(sale.anticipo?.monto ? String(sale.anticipo.monto) : '');
+      const anticipoManual = Math.round(((sale.anticipo?.monto || 0) - (sale.anticipo?.aplicados || []).reduce((s, a) => s + (a.monto || 0), 0)) * 100) / 100;
+      setEditAnticipo(anticipoManual > 0 ? String(anticipoManual) : '');
       setEditAnticipoNota(sale.anticipo?.nota || '');
       setEditPuntosUsar(sale.puntos?.canjeados ? String(sale.puntos.canjeados) : '');
       setEditAmountReceived(sale.amountReceived?.toString() || '');
@@ -942,7 +1028,7 @@ const Sales = () => {
       return;
     }
     // Los pagos cubren solo lo que falta (total - puntos - anticipo)
-    const total = Math.round((totalVenta - montoAnticipo(editAnticipo) - puntosEdit) * 100) / 100;
+    const total = Math.round((totalVenta - anticipoEdit(totalVenta) - puntosEdit) * 100) / 100;
     
     // Verificar si hay pagos en efectivo
     const hasCashPayment = editPayments.some(p => p.method === 'efectivo');
@@ -1000,6 +1086,7 @@ const Sales = () => {
         saleChannel: editSaleChannel,
         notes: editNotes,
         anticipo: montoAnticipo(editAnticipo) > 0 ? { monto: montoAnticipo(editAnticipo), nota: editAnticipoNota } : null,
+        anticiposAplicar: editCustomer?._id ? editAnticiposSel : [],
         ...(editingSale?.puntos && { puntosCanjear: puntosEdit }),
         ...(editSaleDate && { date: editSaleDate })
       };
@@ -1028,6 +1115,8 @@ const Sales = () => {
     setEditNotes('');
     setEditAnticipo('');
     setEditAnticipoNota('');
+    setEditAnticiposCliente([]);
+    setEditAnticiposSel([]);
     setEditPuntosUsar('');
     setEditPuntosCliente(null);
     setEditAmountReceived('');
@@ -1475,7 +1564,7 @@ const Sales = () => {
       return;
     }
     // Los pagos cubren solo lo que falta (total - puntos - anticipo)
-    const total = Math.round((calculateTotal() - montoAnticipo(anticipo) - puntosNueva) * 100) / 100;
+    const total = Math.round((calculateTotal() - anticipoNueva(calculateTotal()) - puntosNueva) * 100) / 100;
     
     // Verificar si hay pagos en efectivo
     const hasCashPayment = payments.some(p => p.method === 'efectivo');
@@ -1527,6 +1616,7 @@ const Sales = () => {
         customer: selectedCustomer?._id || null,
         notes,
         ...(montoAnticipo(anticipo) > 0 && { anticipo: { monto: montoAnticipo(anticipo), nota: anticipoNota } }),
+        ...(selectedCustomer?._id && anticiposSel.length > 0 && { anticiposAplicar: anticiposSel }),
         ...(puntosNueva > 0 && { puntosCanjear: puntosNueva }),
         user: user?._id || null
       };
@@ -2645,6 +2735,9 @@ const Sales = () => {
                       onMonto={setAnticipo}
                       onNota={setAnticipoNota}
                       total={calculateTotal() - puntosEnteros(puntosUsar)}
+                      registrados={anticiposCliente}
+                      seleccion={anticiposSel}
+                      onSeleccion={setAnticiposSel}
                     />
 
                     {/* Multiple Payments */}
@@ -2707,7 +2800,7 @@ const Sales = () => {
                             {(() => {
                               const totalCash = payments.filter(p => p.method === 'efectivo').reduce((sum, p) => sum + (p.amount || 0), 0);
                               const nonCashTotal = payments.filter(p => p.method !== 'efectivo').reduce((sum, p) => sum + (p.amount || 0), 0);
-                              const cashRequired = calculateTotal() - montoAnticipo(anticipo) - puntosEnteros(puntosUsar) - nonCashTotal;
+                              const cashRequired = calculateTotal() - anticipoNueva(calculateTotal()) - puntosEnteros(puntosUsar) - nonCashTotal;
                               const change = totalCash - cashRequired;
                               return formatCurrency(Math.max(0, change));
                             })()}
@@ -3288,6 +3381,9 @@ const Sales = () => {
                       total={(editEmployeeDiscountApplied
                         ? Math.round((editCart.reduce((sum, item) => sum + (item.subtotalBeforeDiscount || (item.quantity * item.unitPrice)), 0) * 0.80) * 100) / 100
                         : editCart.reduce((sum, item) => sum + (item.subtotalAfterDiscount ?? (item.quantity * item.unitPrice)), 0)) - puntosEnteros(editPuntosUsar)}
+                      registrados={editAnticiposCliente}
+                      seleccion={editAnticiposSel}
+                      onSeleccion={setEditAnticiposSel}
                     />
 
                     {/* Multiple Payments in Edit */}
@@ -3345,8 +3441,8 @@ const Sales = () => {
                             const total = editEmployeeDiscountApplied
                               ? editCart.reduce((sum, item) => sum + (item.quantity * item.unitPrice), 0) * 0.80
                               : editCart.reduce((sum, item) => sum + (item.subtotalAfterDiscount ?? (item.quantity * item.unitPrice)), 0);
-                            setEditPayments([{ method: 'efectivo', amount: Math.max(0, Math.round((total - montoAnticipo(editAnticipo) - puntosEnteros(editPuntosUsar)) * 100) / 100) }]);
-                            toast.success(montoAnticipo(editAnticipo) > 0 ? 'Pagos ajustados a lo que falta por pagar' : 'Pagos ajustados al total actual');
+                            setEditPayments([{ method: 'efectivo', amount: Math.max(0, Math.round((total - anticipoEdit(total) - puntosEnteros(editPuntosUsar)) * 100) / 100) }]);
+                            toast.success(anticipoEdit(total) > 0 ? 'Pagos ajustados a lo que falta por pagar' : 'Pagos ajustados al total actual');
                           }}
                           className="text-sm text-blue-600 hover:text-blue-800 underline"
                         >
@@ -3365,7 +3461,7 @@ const Sales = () => {
                               const totalCash = editPayments.filter(p => p.method === 'efectivo').reduce((sum, p) => sum + (p.amount || 0), 0);
                               const nonCashTotal = editPayments.filter(p => p.method !== 'efectivo').reduce((sum, p) => sum + (p.amount || 0), 0);
                               const total = editCart.reduce((sum, item) => sum + (item.subtotalAfterDiscount ?? (item.quantity * item.unitPrice)), 0);
-                              const cashRequired = total - montoAnticipo(editAnticipo) - puntosEnteros(editPuntosUsar) - nonCashTotal;
+                              const cashRequired = total - anticipoEdit(total) - puntosEnteros(editPuntosUsar) - nonCashTotal;
                               const change = totalCash - cashRequired;
                               return formatCurrency(Math.max(0, change));
                             })()}

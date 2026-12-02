@@ -21,6 +21,7 @@ const { actualizarHistorialMedicoYCarnet } = require('../helpers/actualizarHisto
 const { prepararDosisVenta, sincronizarCarnetVenta } = require('../helpers/carnetVentaEditada');
 const puntos = require('../helpers/puntos');
 const MovimientoPuntos = require('../models/MovimientoPuntos');
+const anticipos = require('../helpers/anticipos');
 const MovimientoPuntosVenta = (ventaId, session) => MovimientoPuntos.exists({ venta: ventaId }).session(session);
 const router = express.Router();
 
@@ -274,12 +275,16 @@ const porCobrarDe = (venta) => Math.round(((venta.total || 0) - (venta.anticipo?
 router.post('/', authenticateToken, async (req, res) => {
   try {
     const { items, paymentMethod, payments, customer, mascota, notes, amountReceived, saleChannel, commission, subtotal, total, netIncome, date, manualFinancials, employeeDiscountApplied, employeeDiscountPercentage } = req.body;
-    let anticipo, puntosCanjear;
+    let anticipo, puntosCanjear, anticiposAplicar;
     try {
       anticipo = leerAnticipo(req.body.anticipo);
+      anticiposAplicar = anticipos.leerIds(req.body.anticiposAplicar) || [];
       puntosCanjear = puntos.leerCanje(req.body.puntosCanjear);
     } catch (e) {
       return res.status(e.httpStatus || 400).json({ success: false, message: e.message });
+    }
+    if (anticiposAplicar.length > 0 && !customer) {
+      return res.status(400).json({ success: false, message: 'Para aplicar un anticipo la venta necesita un cliente' });
     }
     if (puntosCanjear > 0 && !customer) {
       return res.status(400).json({ success: false, message: 'Para usar puntos la venta necesita un cliente' });
@@ -661,6 +666,13 @@ router.post('/', authenticateToken, async (req, res) => {
         ...(saleChannel === 'mercado_libre' && netIncome !== undefined && { netIncome })
       }], { session });
       ventaDoc = venta[0];
+
+      // 5.3. Anticipos registrados del cliente: cubren lo que falta después de lo escrito a mano
+      if (anticiposAplicar.length > 0) {
+        const aplicados = await anticipos.aplicarEnVenta(ventaDoc, anticiposAplicar, { session, montoManual: anticipo?.monto || 0 });
+        ventaDoc.anticipo = anticipos.armarAnticipoVenta(anticipo, aplicados);
+        await ventaDoc.save({ session });
+      }
 
       // 5.4. El anticipo no puede ser mayor que el total; los pagos cubren solo el resto
       const porCobrar = porCobrarDe(ventaDoc);
@@ -1091,7 +1103,7 @@ router.put('/:id', authenticateToken, async (req, res) => {
     }
 
     // Campos sensibles que solo admin puede modificar
-    const sensitiveFields = ['items', 'total', 'commission', 'discount', 'customer', 'mascota', 'amountReceived', 'change', 'paymentMethod', 'saleChannel', 'employeeDiscountApplied', 'employeeDiscountPercentage', 'payments', 'date', 'anticipo', 'puntosCanjear'];
+    const sensitiveFields = ['items', 'total', 'commission', 'discount', 'customer', 'mascota', 'amountReceived', 'change', 'paymentMethod', 'saleChannel', 'employeeDiscountApplied', 'employeeDiscountPercentage', 'payments', 'date', 'anticipo', 'anticiposAplicar', 'puntosCanjear'];
     const hasSensitiveFields = sensitiveFields.some(field => req.body[field] !== undefined);
 
     if (hasSensitiveFields) {
@@ -1287,11 +1299,12 @@ router.put('/:id', authenticateToken, async (req, res) => {
       if (commission !== undefined) venta.commission = commission;
       if (discount !== undefined) venta.discount = discount;
 
-      // Anticipo: se puede agregar, cambiar o quitar (null / 0) al editar
-      if (req.body.anticipo !== undefined) {
-        const anticipo = leerAnticipo(req.body.anticipo);
-        venta.anticipo = anticipo || undefined;
-      }
+      // Anticipo: lo escrito a mano se puede agregar, cambiar o quitar (null / 0) al editar.
+      // Los anticipos registrados se vuelven a aplicar abajo, ya con el total nuevo.
+      const aplicadosPrevios = (venta.anticipo?.aplicados || []).map(a => ({ anticipo: a.anticipo, monto: a.monto }));
+      let anticipoManual = anticipos.parteManual(venta);
+      if (req.body.anticipo !== undefined) anticipoManual = leerAnticipo(req.body.anticipo);
+      const idsAnticipos = anticipos.leerIds(req.body.anticiposAplicar);
       // Puntos usados: solo en ventas registradas con el programa de puntos (las anteriores no participan)
       if (req.body.puntosCanjear !== undefined) {
         const canjear = puntos.leerCanje(req.body.puntosCanjear);
@@ -1303,6 +1316,15 @@ router.put('/:id', authenticateToken, async (req, res) => {
       // Recalcular el total con los cambios (incluye el descuento por puntos) antes de validar los pagos
       if (!(venta.saleChannel === 'mercado_libre' && venta.manualFinancials === true)) {
         venta.recalcularTotales();
+      }
+      if (idsAnticipos !== undefined || aplicadosPrevios.length > 0) {
+        // Se liberan los anticipos que usaba y se aplican otra vez (los mismos si no se enviaron)
+        await anticipos.liberarDeVenta(venta._id, aplicadosPrevios, { session });
+        const ids = idsAnticipos !== undefined ? idsAnticipos : aplicadosPrevios.map(a => String(a.anticipo));
+        const aplicados = await anticipos.aplicarEnVenta(venta, ids, { session, montoManual: anticipoManual?.monto || 0, estricto: idsAnticipos !== undefined });
+        venta.anticipo = anticipos.armarAnticipoVenta(anticipoManual, aplicados);
+      } else if (req.body.anticipo !== undefined) {
+        venta.anticipo = anticipoManual || undefined;
       }
       const porCobrar = porCobrarDe(venta);
       if (porCobrar < -0.01) {
@@ -1488,6 +1510,9 @@ router.delete('/:id', authenticateToken, requireAdmin, async (req, res) => {
     // Actualizar status
     venta.status = 'cancelada';
     await venta.save({ session });
+
+    // Anticipos registrados que usó: vuelven a quedar a favor del cliente
+    await anticipos.liberarDeVenta(venta._id, venta.anticipo?.aplicados, { session });
 
     // Puntos: se devuelven los usados y se quitan los ganados (sin dejar el saldo negativo)
     if (venta.puntos) {

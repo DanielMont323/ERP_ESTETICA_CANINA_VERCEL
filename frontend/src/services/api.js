@@ -312,4 +312,14 @@ export const puntosAPI = {
   reporte: (params) => api.get('/puntos/reporte', { params }),
 };
 
+// Anticipos de clientes (dinero que dejan antes de la venta)
+export const anticiposAPI = {
+  getAll: (params) => api.get('/anticipos', { params }),
+  getById: (id) => api.get(`/anticipos/${id}`),
+  pendientesCliente: (clienteId) => api.get(`/anticipos/cliente/${clienteId}/pendientes`),
+  create: (data) => api.post('/anticipos', data),
+  update: (id, data) => api.put(`/anticipos/${id}`, data),
+  cancelar: (id, motivo) => api.post(`/anticipos/${id}/cancelar`, { motivo }),
+};
+
 export default api;

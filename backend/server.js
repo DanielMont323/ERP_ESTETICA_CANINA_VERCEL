@@ -24,6 +24,7 @@ const vacunaRoutes = require('./routes/vacunas');
 const clasificacionVacunaRoutes = require('./routes/clasificacionesVacunas');
 const inventarioRoutes = require('./routes/inventario');
 const puntosRoutes = require('./routes/puntos');
+const anticipoRoutes = require('./routes/anticipos');
 
 // Import middleware
 const { authenticateToken, requireAdmin } = require('./middleware/auth');
@@ -84,6 +85,7 @@ app.use('/api/vacunas', authenticateToken, vacunaRoutes);
 app.use('/api/clasificaciones-vacunas', authenticateToken, clasificacionVacunaRoutes);
 app.use('/api/inventario', authenticateToken, inventarioRoutes);
 app.use('/api/puntos', authenticateToken, puntosRoutes);
+app.use('/api/anticipos', authenticateToken, anticipoRoutes);
 
 // Health check
 app.get('/api/health', (req, res) => {
