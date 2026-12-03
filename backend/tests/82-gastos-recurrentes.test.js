@@ -1,0 +1,87 @@
+// Gastos mensuales y anuales: aviso en Recordatorios hasta que se registra el pago en Costos.
+// Corre solo en 127.0.0.1:27018/erp-jest-test (guardia en tests/setup/env.js y helpers/app.js). Datos inventados.
+const h = require('./helpers/app');
+const Costo = require('../models/Costo');
+const { porPagar, ocurrencias } = require('../helpers/gastosRecurrentes');
+
+let admin;
+const D = (s) => new Date(`${s}T00:00:00Z`);
+// "Ahora" = ese día a las 10:00 en Tepic (17:00 UTC)
+const A = (s) => new Date(`${s}T17:00:00Z`);
+const costo = (extra) => Costo.create({ description: 'Renta local', type: 'fijo', category: 'renta', amount: 8000, frequency: 'mensual', date: D('2026-11-10'), ...extra });
+const bandeja = () => h.request(h.app).get('/api/recordatorios/bandeja?vista=pendientes').set(h.auth(admin.token));
+
+beforeEach(async () => {
+  await h.resetAislado();
+  admin = await h.login('admin');
+});
+afterAll(h.close);
+
+describe('fechas en que toca pagar', () => {
+  test('mensual del 31 cae el último día en meses cortos', () => {
+    const f = ocurrencias(D('2026-01-31'), 'mensual', D('2026-01-01'), D('2026-04-30')).map(d => d.toISOString().slice(0, 10));
+    expect(f).toEqual(['2026-02-28', '2026-03-31', '2026-04-30']);
+  });
+  test('anual: el mismo día del año siguiente', () => {
+    const f = ocurrencias(D('2026-03-15'), 'anual', D('2026-01-01'), D('2028-12-31')).map(d => d.toISOString().slice(0, 10));
+    expect(f).toEqual(['2027-03-15', '2028-03-15']);
+  });
+});
+
+describe('gastos por pagar', () => {
+  test('mensual: avisa 5 días antes, no antes', async () => {
+    await costo();
+    expect(await porPagar(A('2026-12-04'))).toHaveLength(0);
+    const r = await porPagar(A('2026-12-05'));
+    expect(r).toHaveLength(1);
+    expect(r[0].fecha.toISOString().slice(0, 10)).toBe('2026-12-10');
+  });
+
+  test('al registrar el pago del mes el aviso desaparece y el monto nuevo es la referencia', async () => {
+    await costo();
+    await costo({ date: D('2026-12-09'), amount: 8500 });
+    expect(await porPagar(A('2026-12-20'))).toHaveLength(0);
+    const ene = await porPagar(A('2027-01-06'));
+    expect(ene).toHaveLength(1);
+    expect(ene[0].plantilla.amount).toBe(8500);
+    expect(ene[0].fecha.toISOString().slice(0, 10)).toBe('2027-01-09');
+  });
+
+  test('atrasados: sigue avisando (hasta 2 meses) y la descripción no distingue mayúsculas', async () => {
+    await costo();
+    const r = await porPagar(A('2027-01-12'));
+    expect(r.map(x => x.fecha.toISOString().slice(0, 10))).toEqual(['2026-12-10', '2027-01-10']);
+    await Costo.create({ description: '  renta LOCAL ', type: 'fijo', category: 'renta', amount: 8000, frequency: 'mensual', date: D('2026-12-28') });
+    // diciembre ya está; la plantilla pasa al 28, así que enero toca el 28
+    expect(await porPagar(A('2027-01-12'))).toHaveLength(0);
+  });
+
+  test('si el último registro es "único" deja de avisar; inactivos no cuentan', async () => {
+    await costo();
+    await costo({ date: D('2026-11-20'), frequency: 'único' });
+    await costo({ description: 'Internet', category: 'servicios', amount: 500, date: D('2026-11-12'), isActive: false });
+    expect(await porPagar(A('2026-12-12'))).toHaveLength(0);
+  });
+
+  test('anual: avisa 15 días antes y se quita con un pago cercano', async () => {
+    await costo({ description: 'Licencia municipal', category: 'impuestos', amount: 3000, frequency: 'anual', date: D('2026-01-20') });
+    expect(await porPagar(A('2027-01-04'))).toHaveLength(0);
+    expect(await porPagar(A('2027-01-05'))).toHaveLength(1);
+    await costo({ description: 'Licencia municipal', category: 'impuestos', amount: 3200, frequency: 'anual', date: D('2027-01-25') });
+    expect(await porPagar(A('2027-01-26'))).toHaveLength(0);
+  });
+
+  test('sale en la bandeja como gasto con los datos para registrarlo', async () => {
+    const hoy = new Date(Date.now() - 7 * 3600000).toISOString().slice(0, 10);
+    const base = new Date(D(hoy).getTime());
+    base.setUTCMonth(base.getUTCMonth() - 1);
+    await costo({ date: base });
+    const res = await bandeja();
+    expect(res.status).toBe(200);
+    const g = res.body.data.items.filter(i => i.origen === 'gasto');
+    expect(g).toHaveLength(1);
+    expect(g[0].titulo).toBe('Pagar: Renta local');
+    expect(g[0].gasto).toMatchObject({ descripcion: 'Renta local', tipo: 'fijo', categoria: 'renta', frecuencia: 'mensual', monto: 8000 });
+    expect(['hoy', 'retrasado']).toContain(g[0].estado);
+  });
+});

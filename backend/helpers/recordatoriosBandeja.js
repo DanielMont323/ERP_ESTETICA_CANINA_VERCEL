@@ -166,7 +166,40 @@ async function construirBandeja({ vista = 'pendientes', ahora = new Date() } = {
     }
   }
 
-  const items = [...manuales.map(r => deManual(r, ahora)), ...deCarnets, ...dePuntos];
+  // Gastos mensuales o anuales que tocan pagar y no están registrados en Costos (se calculan; no se guardan)
+  const deGastos = [];
+  if (vista !== 'completados') {
+    const { porPagar } = require('./gastosRecurrentes');
+    const pesos = (n) => `$${Number(n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    for (const { plantilla: p, fecha } of await porPagar(ahora)) {
+      deGastos.push({
+        id: `gasto-${p._id}-${diaDe(fecha)}`,
+        origen: 'gasto',
+        tipo: 'gasto',
+        titulo: `Pagar: ${p.description}`,
+        descripcion: `Gasto ${p.frequency} · último pago ${pesos(p.amount)} el ${diaDe(p.date).split('-').reverse().join('/')}`,
+        fecha,
+        dia: diaDe(fecha),
+        prioridad: 'media',
+        status: 'pendiente',
+        estado: estadoPorFecha(fecha, ahora),
+        completado: null,
+        duenoNotificado: null,
+        puedeNotificarDueno: false,
+        gasto: {
+          costoId: p._id,
+          descripcion: p.description,
+          tipo: p.type,
+          categoria: p.category,
+          frecuencia: p.frequency,
+          monto: p.amount,
+          notas: p.notes || ''
+        }
+      });
+    }
+  }
+
+  const items = [...manuales.map(r => deManual(r, ahora)), ...deCarnets, ...dePuntos, ...deGastos];
   items.sort((a, b) => {
     if (a.estado === 'completado' && b.estado === 'completado') {
       return new Date(b.completado?.fecha || b.fecha) - new Date(a.completado?.fecha || a.fecha);

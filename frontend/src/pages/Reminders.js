@@ -9,6 +9,7 @@ import { Skeleton, SkeletonCard } from '../components/Skeleton';
 import ConfirmModal from '../components/ConfirmModal';
 import DetallePagoModal from '../components/DetallePagoModal';
 import CompletarDosisModal from '../components/CompletarDosisModal';
+import RegistrarGastoModal from '../components/RegistrarGastoModal';
 import {
   Plus,
   Calendar,
@@ -18,7 +19,8 @@ import {
   Search,
   UserCheck,
   CalendarClock,
-  Receipt
+  Receipt,
+  DollarSign
 } from 'lucide-react';
 
 // Para reutilizar el formulario de edición de siempre con un elemento de la bandeja
@@ -35,6 +37,7 @@ const TIPOS = [
   { id: 'pago', texto: 'Pagos' },
   { id: 'vacunas', texto: 'Vacunas y desparasitantes' },
   { id: 'puntos', texto: 'Puntos por vencer' },
+  { id: 'gastos', texto: 'Gastos por pagar' },
   { id: 'otros', texto: 'Otros' }
 ];
 const VISTAS = [
@@ -54,7 +57,7 @@ const textoCompletado = (c) => {
   return `Completado${c.fecha ? ` el ${fechaHora(c.fecha)}` : ''}${c.nombre ? ` por ${c.nombre}` : ''}`;
 };
 
-const Bandeja = ({ items, conteo, vista, setVista, filtroTipo, setFiltroTipo, hoy, onCompletar, onNotificar, onReagendar, onEditar, onVerPago, onEliminar, ocupado }) => (
+const Bandeja = ({ items, conteo, vista, setVista, filtroTipo, setFiltroTipo, hoy, onCompletar, onNotificar, onReagendar, onEditar, onVerPago, onEliminar, onRegistrarGasto, ocupado }) => (
   <div className="space-y-4">
     <div className="flex flex-col md:flex-row md:items-center gap-3">
       <div className="inline-flex rounded-lg border border-gray-200 dark:border-dark-border overflow-hidden" role="tablist" aria-label="Ver recordatorios">
@@ -113,9 +116,9 @@ const Bandeja = ({ items, conteo, vista, setVista, filtroTipo, setFiltroTipo, ho
                 <div className="flex flex-wrap items-center gap-2 text-sm text-gray-600 dark:text-dark-textSecondary">
                   <span className="inline-flex items-center">
                     <Calendar className="h-4 w-4 mr-1" />
-                    {item.origen === 'carnet' ? 'Próxima dosis: ' : item.origen === 'puntos' ? 'Se reinician: ' : ''}{formatCalendarDate(item.fecha)}
+                    {item.origen === 'carnet' ? 'Próxima dosis: ' : item.origen === 'puntos' ? 'Se reinician: ' : item.origen === 'gasto' ? 'Toca pagar: ' : ''}{formatCalendarDate(item.fecha)}
                   </span>
-                  <span className="badge badge-gray">{etiqueta(item.tipo)}</span>
+                  <span className="badge badge-gray">{item.origen === 'gasto' ? 'Gasto' : etiqueta(item.tipo)}</span>
                   {manual && item.prioridad && <span className="badge badge-gray">Prioridad {item.prioridad}</span>}
                 </div>
                 {item.reagendado && (
@@ -134,7 +137,13 @@ const Bandeja = ({ items, conteo, vista, setVista, filtroTipo, setFiltroTipo, ho
 
                 <div className="flex flex-wrap items-center gap-2 pt-1">
                   {/* Puntos por vencer: es solo un aviso; desaparece solo cuando el saldo se reinicia */}
-                  {pendiente && item.origen !== 'puntos' && (
+                  {/* Gasto por pagar: se quita solo al registrar el pago en Costos */}
+                  {pendiente && item.origen === 'gasto' && (
+                    <button onClick={() => onRegistrarGasto(item)} className="btn btn-sm btn-success inline-flex items-center gap-1">
+                      <DollarSign className="h-4 w-4" /> Registrar pago
+                    </button>
+                  )}
+                  {pendiente && item.origen !== 'puntos' && item.origen !== 'gasto' && (
                     <button onClick={() => onCompletar(item)} disabled={ocupado === item.id} className="btn btn-sm btn-success inline-flex items-center gap-1">
                       <CheckCircle className="h-4 w-4" /> Completar
                     </button>
@@ -181,6 +190,7 @@ const Reminders = () => {
   const [ocupado, setOcupado] = useState(null);
   const [detallePago, setDetallePago] = useState(null);
   const [completarDosis, setCompletarDosis] = useState(null);
+  const [registrarGasto, setRegistrarGasto] = useState(null);
   const [hoy, setHoy] = useState(hoyTepicISO());
   const [automaticReminders, setAutomaticReminders] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -259,7 +269,8 @@ const Reminders = () => {
       || (filtroTipo === 'pago' && i.tipo === 'pago')
       || (filtroTipo === 'vacunas' && (i.tipo === 'vacuna' || i.tipo === 'desparasitante'))
       || (filtroTipo === 'puntos' && i.tipo === 'puntos')
-      || (filtroTipo === 'otros' && !['pago', 'vacuna', 'desparasitante', 'puntos'].includes(i.tipo)))
+      || (filtroTipo === 'gastos' && i.tipo === 'gasto')
+      || (filtroTipo === 'otros' && !['pago', 'vacuna', 'desparasitante', 'puntos', 'gasto'].includes(i.tipo)))
     .filter(i => !texto || i.titulo?.toLowerCase().includes(texto) || i.descripcion?.toLowerCase().includes(texto))
     .map(i => (i.origen === 'manual' ? { ...i, original: aFormulario(i) } : i));
   const conteoVista = { retrasado: 0, hoy: 0, pendiente: 0, completado: 0 };
@@ -449,7 +460,11 @@ const Reminders = () => {
       )}
 
       {/* Manual Reminders */}
-      {!showAutomatic && <Bandeja items={bandejaFiltrada} conteo={conteoVista} vista={vista} setVista={setVista} filtroTipo={filtroTipo} setFiltroTipo={setFiltroTipo} hoy={hoy} onCompletar={completar} onNotificar={notificar} onReagendar={(item) => setCompletarDosis({ ...item, pasoInicial: 'reagendar' })} onEditar={handleEditReminder} onVerPago={setDetallePago} onEliminar={handleDeleteReminder} ocupado={ocupado} />}
+      {!showAutomatic && <Bandeja items={bandejaFiltrada} conteo={conteoVista} vista={vista} setVista={setVista} filtroTipo={filtroTipo} setFiltroTipo={setFiltroTipo} hoy={hoy} onCompletar={completar} onNotificar={notificar} onReagendar={(item) => setCompletarDosis({ ...item, pasoInicial: 'reagendar' })} onEditar={handleEditReminder} onVerPago={setDetallePago} onEliminar={handleDeleteReminder} onRegistrarGasto={setRegistrarGasto} ocupado={ocupado} />}
+
+      {registrarGasto && (
+        <RegistrarGastoModal item={registrarGasto} onClose={() => setRegistrarGasto(null)} onGuardado={() => { setRegistrarGasto(null); refrescar(); }} />
+      )}
 
       {/* Modal */}
       {showModal && (

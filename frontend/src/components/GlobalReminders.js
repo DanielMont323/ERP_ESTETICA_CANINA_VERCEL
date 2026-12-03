@@ -42,7 +42,7 @@ const GlobalReminders = () => {
       const ligadas = new Set(bandejaRes.data.data?.cuentasConRecordatorio || []);
       const cuentas = (dashboardRes.data.data?.accounts || []).filter(c => !ligadas.has(String(c.id)));
       setReminders([
-        ...items.map(i => ({ id: i.id, fuente: i.tipo === 'pago' ? 'cuenta' : i.origen === 'carnet' ? 'vacuna' : 'manual', title: i.titulo, description: i.descripcion, date: i.fecha, dia: i.dia, status: i.status })),
+        ...items.map(i => ({ id: i.id, fuente: i.tipo === 'pago' || i.tipo === 'gasto' ? 'cuenta' : i.origen === 'carnet' ? 'vacuna' : 'manual', title: i.titulo, description: i.descripcion, date: i.fecha, dia: i.dia, status: i.status })),
         ...cuentas.map(c => ({ id: `cuenta-${c.id}`, fuente: 'cuenta', title: c.title, description: c.description, date: c.date, dia: diaDe(c.date), status: 'pendiente' }))
       ]);
     } catch (error) {
