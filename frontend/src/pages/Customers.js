@@ -3,6 +3,7 @@ import { useKeyboardFormNavigation } from '../hooks/useKeyboardFormNavigation';
 import { useEscapeKey } from '../hooks/useEscapeKey';
 import { customersAPI, salesAPI, puntosAPI } from '../services/api';
 import PuntosClienteModal from '../components/PuntosClienteModal';
+import BuscarCliente from '../components/BuscarCliente';
 import { formatCalendarDate } from '../helpers/dateUtils';
 import toast from 'react-hot-toast';
 import { alDobleClic, TITULO_DOBLE_CLIC } from '../helpers/dobleClic';
@@ -24,6 +25,15 @@ import {
   Star
 } from 'lucide-react';
 
+// ¿Cómo nos conociste? Se guarda el texto elegido; "Otro…" guarda lo que escriban.
+const RECOMENDACION = 'Recomendación de un cliente';
+const OTRO = '__otro__';
+const COMO_NOS_CONOCIO = ['Facebook', 'Instagram', 'TikTok', 'Google / Google Maps', RECOMENDACION, 'Pasaba por el local'];
+const comoAFormulario = (valor) => {
+  if (!valor) return { comoNosConocio: '', comoOtro: '' };
+  return COMO_NOS_CONOCIO.includes(valor) ? { comoNosConocio: valor, comoOtro: '' } : { comoNosConocio: OTRO, comoOtro: valor };
+};
+
 const Customers = () => {
   const [customers, setCustomers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -41,14 +51,14 @@ const Customers = () => {
   const [expandedCustomerId, setExpandedCustomerId] = useState(null);
   const [customerSales, setCustomerSales] = useState({});
   const [puntosDe, setPuntosDe] = useState(null); // cliente cuyo panel de puntos está abierto
-  const [codigoRecomendacion, setCodigoRecomendacion] = useState('');
+  const [recomendadoPor, setRecomendadoPor] = useState(null); // cliente que lo recomendó (al crear)
   const [loadingSales, setLoadingSales] = useState({});
   const [formData, setFormData] = useState({
     name: '',
     phone: '',
     email: '',
     address: '',
-    notes: ''
+    notes: '', comoNosConocio: '', comoOtro: ''
   });
   const nameInputRef = useRef(null);
   const formRef = useRef(null);
@@ -66,7 +76,7 @@ const Customers = () => {
         phone: '',
         email: '',
         address: '',
-        notes: ''
+        notes: '', comoNosConocio: '', comoOtro: ''
       });
       setShowModal(true);
       // Colocar foco en el campo nombre después de que el modal se abra
@@ -109,27 +119,29 @@ const Customers = () => {
   const handleSubmit = async (e) => {
     e.preventDefault();
     try {
+      const { comoOtro, ...datos } = formData;
+      datos.comoNosConocio = formData.comoNosConocio === OTRO ? comoOtro.trim() : formData.comoNosConocio;
       if (editingCustomer) {
-        await customersAPI.update(editingCustomer._id, formData);
+        await customersAPI.update(editingCustomer._id, datos);
         toast.success('Cliente actualizado correctamente');
       } else {
-        const creado = await customersAPI.create(formData);
+        const creado = await customersAPI.create(datos);
         toast.success('Cliente creado correctamente');
-        // Código de quien lo recomendó (opcional): se registra aparte; si falla, el cliente ya quedó creado
+        // Quién lo recomendó (opcional): se registra aparte; si falla, el cliente ya quedó creado
         const nuevoId = creado.data?.data?._id;
-        if (codigoRecomendacion.trim() && nuevoId) {
+        if (formData.comoNosConocio === RECOMENDACION && recomendadoPor && nuevoId) {
           try {
-            const r = await puntosAPI.asignarReferido(nuevoId, codigoRecomendacion.trim());
+            const r = await puntosAPI.asignarReferido(nuevoId, { recomendadoPor: recomendadoPor._id });
             toast.success(`Recomendado por ${r.data.data.referidoPor.name}`);
           } catch (err) {
-            toast.error(err.response?.data?.message || 'No se pudo registrar el código de recomendación');
+            toast.error(err.response?.data?.message || 'No se pudo registrar quién lo recomendó');
           }
         }
       }
 
       setShowModal(false);
       setEditingCustomer(null);
-      setCodigoRecomendacion('');
+      setRecomendadoPor(null);
       resetForm();
       fetchCustomers();
     } catch (error) {
@@ -144,7 +156,8 @@ const Customers = () => {
       phone: customer.phone,
       email: customer.email || '',
       address: customer.address || '',
-      notes: customer.notes || ''
+      notes: customer.notes || '',
+      ...comoAFormulario(customer.comoNosConocio)
     });
     setShowModal(true);
   };
@@ -170,7 +183,7 @@ const Customers = () => {
       phone: '',
       email: '',
       address: '',
-      notes: ''
+      notes: '', comoNosConocio: '', comoOtro: ''
     });
   };
 
@@ -281,6 +294,9 @@ const Customers = () => {
                   </div>
                   {customer.notes && (
                     <p className="mt-2 text-sm text-gray-500 dark:text-dark-textSecondary">{customer.notes}</p>
+                  )}
+                  {customer.comoNosConocio && (
+                    <p className="mt-1 text-xs text-gray-500 dark:text-dark-textSecondary">Nos conoció por: {customer.comoNosConocio}</p>
                   )}
                   {customer.mascotas && customer.mascotas.length > 0 && (
                     <div className="mt-3 pt-3 border-t border-gray-200 dark:border-dark-border">
@@ -452,16 +468,35 @@ const Customers = () => {
                     />
                   </div>
                   
-                  {!editingCustomer && (
-                    <div className="md:col-span-2">
-                      <label className="form-label">Código de quien lo recomendó (opcional)</label>
+                  <div className="md:col-span-2">
+                    <label className="form-label" htmlFor="como-nos-conocio">¿Cómo nos conociste?</label>
+                    <select
+                      id="como-nos-conocio"
+                      value={formData.comoNosConocio}
+                      onChange={(e) => setFormData({ ...formData, comoNosConocio: e.target.value })}
+                      className="form-input"
+                    >
+                      <option value="">Sin especificar</option>
+                      {COMO_NOS_CONOCIO.map(o => <option key={o} value={o}>{o}</option>)}
+                      <option value={OTRO}>Otro…</option>
+                    </select>
+                    {formData.comoNosConocio === OTRO && (
                       <input
                         type="text"
-                        value={codigoRecomendacion}
-                        onChange={(e) => setCodigoRecomendacion(e.target.value.toUpperCase())}
-                        className="form-input font-mono"
-                        placeholder="Ej. ANA7K2P"
+                        value={formData.comoOtro}
+                        onChange={(e) => setFormData({ ...formData, comoOtro: e.target.value })}
+                        className="form-input mt-2"
+                        maxLength={100}
+                        placeholder="¿Cómo? Ej. volante, evento, radio…"
+                        aria-label="Otro: cómo nos conoció"
                       />
+                    )}
+                  </div>
+
+                  {!editingCustomer && formData.comoNosConocio === RECOMENDACION && (
+                    <div className="md:col-span-2">
+                      <label className="form-label">¿Quién lo recomendó? (opcional)</label>
+                      <BuscarCliente value={recomendadoPor} onChange={setRecomendadoPor} ariaLabel="Cliente que lo recomendó" />
                       <p className="text-xs text-gray-500 mt-1">Con su primera compra, él y quien lo recomendó ganan 5 puntos.</p>
                     </div>
                   )}

@@ -4,6 +4,7 @@ import { X, Star, Copy } from 'lucide-react';
 import { puntosAPI } from '../services/api';
 import { formatCalendarDate } from '../helpers/dateUtils';
 import { useEscapeKey } from '../hooks/useEscapeKey';
+import BuscarCliente from './BuscarCliente';
 
 const NIVEL = { bronce: 'Bronce', plata: 'Plata', oro: 'Oro' };
 const TIPO = {
@@ -25,6 +26,7 @@ const PuntosClienteModal = ({ cliente, onClose }) => {
   const [ocupado, setOcupado] = useState(false);
   const [modo, setModo] = useState(null); // 'redes' | 'ajuste' | 'referido'
   const [form, setForm] = useState({ opcion: '', nota: '', puntos: '', motivo: '', pin: '', codigo: '' });
+  const [padrino, setPadrino] = useState(null); // cliente que lo recomendó
   useEscapeKey(onClose, true);
 
   const cargar = useCallback(async () => {
@@ -44,6 +46,7 @@ const PuntosClienteModal = ({ cliente, onClose }) => {
   const abrir = (m) => {
     setModo(modo === m ? null : m);
     setForm({ opcion: '', nota: '', puntos: '', motivo: '', pin: '', codigo: '' });
+    setPadrino(null);
   };
 
   const enviar = async (e) => {
@@ -57,7 +60,8 @@ const PuntosClienteModal = ({ cliente, onClose }) => {
         await puntosAPI.ajuste(cliente._id, { puntos: parseInt(form.puntos, 10), motivo: form.motivo, pin: form.pin });
         toast.success('Puntos ajustados');
       } else if (modo === 'referido') {
-        const r = await puntosAPI.asignarReferido(cliente._id, form.codigo);
+        if (!padrino) { toast.error('Busca y elige al cliente que lo recomendó'); return; }
+        const r = await puntosAPI.asignarReferido(cliente._id, { recomendadoPor: padrino._id });
         toast.success(`Recomendado por ${r.data.data.referidoPor.name}. Ambos ganan puntos en su primera compra.`);
       }
       setModo(null);
@@ -171,7 +175,7 @@ const PuntosClienteModal = ({ cliente, onClose }) => {
                     </>
                   )}
                   {modo === 'referido' && (
-                    <input value={form.codigo} onChange={(e) => setForm({ ...form, codigo: e.target.value.toUpperCase() })} className="form-input font-mono" placeholder="Código de quien lo recomendó" required aria-label="Código de recomendación" />
+                    <BuscarCliente value={padrino} onChange={setPadrino} excluirId={cliente._id} ariaLabel="Cliente que lo recomendó" placeholder="Busca a quien lo recomendó (nombre o teléfono)" autoFocus />
                   )}
                   <div className="flex justify-end gap-2">
                     <button type="button" className="btn btn-secondary btn-sm" onClick={() => setModo(null)}>Cancelar</button>

@@ -308,7 +308,7 @@ export const puntosAPI = {
   getCliente: (id) => api.get(`/puntos/cliente/${id}`),
   ajuste: (id, data) => api.post(`/puntos/cliente/${id}/ajuste`, data),
   redes: (id, data) => api.post(`/puntos/cliente/${id}/redes`, data),
-  asignarReferido: (id, codigo) => api.put(`/puntos/cliente/${id}/referido`, { codigo }),
+  asignarReferido: (id, { codigo, recomendadoPor } = {}) => api.put(`/puntos/cliente/${id}/referido`, { codigo, recomendadoPor }),
   reporte: (params) => api.get('/puntos/reporte', { params }),
 };
 

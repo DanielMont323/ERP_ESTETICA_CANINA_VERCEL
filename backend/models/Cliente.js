@@ -59,6 +59,12 @@ const clienteSchema = new mongoose.Schema({
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Cliente'
   },
+  // ¿Cómo nos conociste? (campo nuevo pedido el 2026-12-03; los clientes anteriores no lo tienen)
+  comoNosConocio: {
+    type: String,
+    trim: true,
+    maxlength: 100
+  },
   createdAt: {
     type: Date,
     default: Date.now

@@ -88,7 +88,7 @@ router.post('/cliente/:id/redes', async (req, res) => {
 router.put('/cliente/:id/referido', async (req, res) => {
   try {
     if (!idValido(req.params.id)) return res.status(400).json({ success: false, message: 'Cliente no válido' });
-    const padrino = await puntos.asignarReferido(req.params.id, req.body.codigo);
+    const padrino = await puntos.asignarReferido(req.params.id, req.body.codigo, req.body.recomendadoPor);
     res.json({ success: true, data: { referidoPor: padrino } });
   } catch (e) {
     responderError(res, e, 'Error al registrar la recomendación');

@@ -180,6 +180,29 @@ test('referido: 5 puntos a cada uno en la primera compra del nuevo', async () =>
   expect(await saldo()).toBe(5);
 });
 
+test('referido eligiendo al cliente (sin código) y "¿cómo nos conociste?" al crear', async () => {
+  const creado = await api().post('/api/clientes').set(h.auth(admin.token))
+    .send({ name: 'Recomendada Ficticia', phone: '3113330001', comoNosConocio: 'Recomendación de un cliente', puntos: { saldo: 999 } });
+  expect(creado.status).toBe(201);
+  expect(creado.body.data.comoNosConocio).toBe('Recomendación de un cliente');
+  expect(creado.body.data.puntos?.saldo).toBeUndefined(); // los puntos no se ponen desde el formulario
+  const nuevoId = creado.body.data._id;
+
+  const ruta = `/api/puntos/cliente/${nuevoId}/referido`;
+  expect((await api().put(ruta).set(h.auth(admin.token)).send({ recomendadoPor: nuevoId })).status).toBe(400);
+  const asignar = await api().put(ruta).set(h.auth(admin.token)).send({ recomendadoPor: cliente() });
+  expect(asignar.status).toBe(200);
+  expect(asignar.body.data.referidoPor.name).toBe(base.cliente.name);
+  expect((await api().put(ruta).set(h.auth(admin.token)).send({ recomendadoPor: cliente() })).status).toBe(400); // ya tiene
+
+  await h.vender(admin.token, [linea(100)], { customer: String(nuevoId) });
+  expect(await saldo(nuevoId)).toBe(15);
+  expect(await saldo()).toBe(5);
+
+  const editado = await api().put(`/api/clientes/${nuevoId}`).set(h.auth(admin.token)).send({ comoNosConocio: 'Instagram' });
+  expect(editado.body.data.comoNosConocio).toBe('Instagram');
+});
+
 test('cumpleaños: 10 puntos por mascota, una vez al año, desde que arrancó el programa', async () => {
   await puntos.configuracion(); // inicio del programa = hoy
   const hoy = new Date(Date.now() - 7 * 3600000);

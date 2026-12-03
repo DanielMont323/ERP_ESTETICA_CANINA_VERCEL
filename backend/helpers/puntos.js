@@ -470,14 +470,18 @@ async function asignarCodigo(cliente) {
 }
 
 // Registra quién recomendó al cliente (solo si aún no tiene y todavía no recibe el bono)
-async function asignarReferido(clienteId, codigo) {
+// Quién recomendó al cliente: se elige al cliente (recomendadoPor = su _id) o se escribe su código
+async function asignarReferido(clienteId, codigo, recomendadoPor) {
   const cod = String(codigo || '').trim().toUpperCase();
-  if (!cod) throw errorHttp(400, 'Escribe el código de quien lo recomendó');
+  const porId = recomendadoPor && mongoose.Types.ObjectId.isValid(recomendadoPor) ? String(recomendadoPor) : null;
+  if (!cod && !porId) throw errorHttp(400, 'Elige al cliente que lo recomendó');
   const cliente = await Cliente.findById(clienteId).select('referidoPor name').lean();
   if (!cliente) throw errorHttp(404, 'Cliente no encontrado');
   if (cliente.referidoPor) throw errorHttp(400, 'Este cliente ya tiene registrado quién lo recomendó');
-  const padrino = await Cliente.findOne({ codigoReferido: cod }).select('name').lean();
-  if (!padrino) throw errorHttp(404, 'No existe un cliente con ese código');
+  const padrino = porId
+    ? await Cliente.findById(porId).select('name').lean()
+    : await Cliente.findOne({ codigoReferido: cod }).select('name').lean();
+  if (!padrino) throw errorHttp(404, porId ? 'No se encontró al cliente que lo recomendó' : 'No existe un cliente con ese código');
   if (String(padrino._id) === String(clienteId)) throw errorHttp(400, 'Un cliente no se puede recomendar a sí mismo');
   const compras = await Venta.countDocuments({ customer: clienteId, status: 'completada', puntos: { $exists: true } });
   if (compras > 0) throw errorHttp(400, 'El código de recomendación se registra antes de la primera compra del cliente');
