@@ -10,6 +10,11 @@
  * - Conserva los últimos N respaldos diarios (--conservar, 30 por defecto) y borra solo
  *   carpetas más antiguas creadas por este mismo script (con MANIFEST.json de tipo 'diario').
  * - Escribe una línea por ejecución en respaldos-erp\diarios\bitacora.log.
+ * - Copia a la nube: deja un .zip del respaldo en la carpeta "Respaldos ERP" de Google Drive
+ *   (la app Google Drive para escritorio lo sube sola). La carpeta se detecta sola
+ *   (X:\Mi unidad o X:\My Drive) o se indica con --drive / RESPALDO_DRIVE. Conserva los
+ *   últimos --conservar-drive zips (90 por defecto). Si no hay Drive, el respaldo local
+ *   sigue siendo válido y solo se anota un AVISO en la bitácora.
  * Código de salida 0 = respaldo completo y verificado; 1 = falló (revisar la bitácora).
  */
 const fs = require('fs');
@@ -19,18 +24,55 @@ const crypto = require('crypto');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 const { MongoClient, BSON } = require('mongodb');
 const { EJSON } = BSON;
+const { execFileSync } = require('child_process');
 
 const args = process.argv.slice(2);
 const arg = n => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined; };
 const uri = arg('--uri') || process.env.MONGODB_URI;
 const raiz = arg('--destino') || path.join(os.homedir(), 'Documents', 'respaldos-erp', 'diarios');
 const conservar = Number(arg('--conservar') || 30);
+const conservarDrive = Number(arg('--conservar-drive') || 90);
 
 const fechaTepic = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mazatlan', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const bitacora = linea => {
   fs.mkdirSync(raiz, { recursive: true });
   fs.appendFileSync(path.join(raiz, 'bitacora.log'), `${new Date().toISOString()} ${linea}\n`);
   console.log(linea);
+};
+
+// Carpeta de Google Drive para escritorio (unidad virtual, normalmente G:)
+const carpetaDrive = () => {
+  const indicada = arg('--drive') || process.env.RESPALDO_DRIVE;
+  if (indicada) return indicada;
+  for (const letra of 'GHIJKLMNOPQRSTUVWXYZDEF') {
+    for (const unidad of ['Mi unidad', 'My Drive']) {
+      const p = `${letra}:\\${unidad}`;
+      try { if (fs.statSync(p).isDirectory()) return path.join(p, 'Respaldos ERP'); } catch { /* no existe */ }
+    }
+  }
+  return null;
+};
+
+const subirADrive = (salida, base) => {
+  const destino = carpetaDrive();
+  if (!destino) { bitacora('AVISO no se encontró Google Drive para escritorio: el respaldo quedó solo en esta computadora'); return; }
+  fs.mkdirSync(destino, { recursive: true });
+  const nombre = `${path.basename(salida)}.zip`;
+  const temporal = path.join(os.tmpdir(), nombre);
+  fs.rmSync(temporal, { force: true });
+  // tar.exe de Windows crea .zip con -a
+  execFileSync(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe'),
+    ['-a', '-c', '-f', temporal, path.basename(salida)], { cwd: path.dirname(salida), stdio: 'ignore' });
+  fs.copyFileSync(temporal, path.join(destino, nombre));
+  fs.rmSync(temporal, { force: true });
+  bitacora(`Drive: copiado ${nombre} (${Math.round(fs.statSync(path.join(destino, nombre)).size / 1024)} KB) a ${destino}`);
+
+  const zips = fs.readdirSync(destino).filter(f => f.startsWith(`${base}-`) && f.endsWith('.zip'))
+    .sort((a, b) => a.slice(0, -4).localeCompare(b.slice(0, -4))); // sin ".zip": "...-03" va antes que "...-03-2"
+  for (const viejo of zips.slice(0, Math.max(0, zips.length - conservarDrive))) {
+    fs.rmSync(path.join(destino, viejo), { force: true });
+    bitacora(`Drive: borrado ${viejo} (se conservan los últimos ${conservarDrive}; queda en la papelera de Drive)`);
+  }
 };
 
 (async () => {
@@ -72,6 +114,8 @@ const bitacora = linea => {
     // Una diferencia de conteo puede ser una venta registrada durante el respaldo: se anota, no se descarta.
     bitacora(`OK ${path.basename(salida)}: ${colecciones.length} colecciones, ${documentos} documentos`
       + (diferencias.length ? ` (cambiaron durante el respaldo: ${diferencias.join(', ')})` : ''));
+
+    try { subirADrive(salida, base); } catch (e) { bitacora(`AVISO no se pudo copiar a Google Drive: ${e.message}`); }
 
     // Retención: solo carpetas de respaldos diarios de esta base, de este script
     const diarios = fs.readdirSync(raiz)
