@@ -199,7 +199,35 @@ async function construirBandeja({ vista = 'pendientes', ahora = new Date() } = {
     }
   }
 
-  const items = [...manuales.map(r => deManual(r, ahora)), ...deCarnets, ...dePuntos, ...deGastos];
+  // Productos por caducar o caducados que todavía tienen piezas (se calculan; no se guardan)
+  const deCaducidad = [];
+  if (vista !== 'completados') {
+    const { porCaducar } = require('./productosPorCaducar');
+    const hoy = hoyTepic(ahora);
+    for (const { producto: p, fecha, piezas, lote } of await porCaducar(ahora)) {
+      const dia = diaDe(fecha);
+      const caducado = dia < hoy;
+      const dd = dia.split('-').reverse().join('/');
+      deCaducidad.push({
+        id: `caducidad-${p._id}-${dia}`,
+        origen: 'caducidad',
+        tipo: 'caducidad',
+        titulo: `${caducado ? 'Caducado' : 'Por caducar'}: ${p.name}`,
+        descripcion: `${piezas} pieza${piezas === 1 ? '' : 's'}${lote ? ` · lote ${lote}` : ''} · ${caducado ? `caducó el ${dd}` : `caduca el ${dd}`}. El aviso se quita al venderlas o darlas de baja.`,
+        fecha,
+        dia,
+        prioridad: caducado ? 'alta' : 'media',
+        status: 'pendiente',
+        estado: estadoPorFecha(fecha, ahora),
+        completado: null,
+        duenoNotificado: null,
+        puedeNotificarDueno: false,
+        producto: { id: p._id, nombre: p.name, piezas, caducado }
+      });
+    }
+  }
+
+  const items = [...manuales.map(r => deManual(r, ahora)), ...deCarnets, ...dePuntos, ...deGastos, ...deCaducidad];
   items.sort((a, b) => {
     if (a.estado === 'completado' && b.estado === 'completado') {
       return new Date(b.completado?.fecha || b.fecha) - new Date(a.completado?.fecha || a.fecha);

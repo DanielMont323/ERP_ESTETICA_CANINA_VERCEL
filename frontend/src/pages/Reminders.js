@@ -38,6 +38,7 @@ const TIPOS = [
   { id: 'vacunas', texto: 'Vacunas y desparasitantes' },
   { id: 'puntos', texto: 'Puntos por vencer' },
   { id: 'gastos', texto: 'Gastos por pagar' },
+  { id: 'caducidad', texto: 'Productos por caducar' },
   { id: 'otros', texto: 'Otros' }
 ];
 const VISTAS = [
@@ -107,7 +108,7 @@ const Bandeja = ({ items, conteo, vista, setVista, filtroTipo, setFiltroTipo, ho
               <div className="card-body space-y-2">
                 <div className="flex items-start justify-between gap-2">
                   <h3 className="text-base font-medium text-gray-800 dark:text-dark-text">{item.titulo}</h3>
-                  <span className={`badge ${e.badge} shrink-0`}>{e.texto}</span>
+                  <span className={`badge ${e.badge} shrink-0`}>{item.origen === 'caducidad' && estado === 'retrasado' ? 'Caducado' : e.texto}</span>
                 </div>
                 {item.descripcion && <p className="text-sm text-gray-600 dark:text-dark-textSecondary">{item.descripcion}</p>}
                 {item.dueno?.telefono && pendiente && (
@@ -116,9 +117,9 @@ const Bandeja = ({ items, conteo, vista, setVista, filtroTipo, setFiltroTipo, ho
                 <div className="flex flex-wrap items-center gap-2 text-sm text-gray-600 dark:text-dark-textSecondary">
                   <span className="inline-flex items-center">
                     <Calendar className="h-4 w-4 mr-1" />
-                    {item.origen === 'carnet' ? 'Próxima dosis: ' : item.origen === 'puntos' ? 'Se reinician: ' : item.origen === 'gasto' ? 'Toca pagar: ' : ''}{formatCalendarDate(item.fecha)}
+                    {item.origen === 'carnet' ? 'Próxima dosis: ' : item.origen === 'puntos' ? 'Se reinician: ' : item.origen === 'gasto' ? 'Toca pagar: ' : item.origen === 'caducidad' ? (item.producto?.caducado ? 'Caducó: ' : 'Caduca: ') : ''}{formatCalendarDate(item.fecha)}
                   </span>
-                  <span className="badge badge-gray">{item.origen === 'gasto' ? 'Gasto' : etiqueta(item.tipo)}</span>
+                  <span className="badge badge-gray">{item.origen === 'gasto' ? 'Gasto' : item.origen === 'caducidad' ? 'Caducidad' : etiqueta(item.tipo)}</span>
                   {manual && item.prioridad && <span className="badge badge-gray">Prioridad {item.prioridad}</span>}
                 </div>
                 {item.reagendado && (
@@ -143,7 +144,8 @@ const Bandeja = ({ items, conteo, vista, setVista, filtroTipo, setFiltroTipo, ho
                       <DollarSign className="h-4 w-4" /> Registrar pago
                     </button>
                   )}
-                  {pendiente && item.origen !== 'puntos' && item.origen !== 'gasto' && (
+                  {/* Caducidad: solo aviso; se quita al vender o dar de baja las piezas */}
+                  {pendiente && !['puntos', 'gasto', 'caducidad'].includes(item.origen) && (
                     <button onClick={() => onCompletar(item)} disabled={ocupado === item.id} className="btn btn-sm btn-success inline-flex items-center gap-1">
                       <CheckCircle className="h-4 w-4" /> Completar
                     </button>
@@ -270,7 +272,8 @@ const Reminders = () => {
       || (filtroTipo === 'vacunas' && (i.tipo === 'vacuna' || i.tipo === 'desparasitante'))
       || (filtroTipo === 'puntos' && i.tipo === 'puntos')
       || (filtroTipo === 'gastos' && i.tipo === 'gasto')
-      || (filtroTipo === 'otros' && !['pago', 'vacuna', 'desparasitante', 'puntos', 'gasto'].includes(i.tipo)))
+      || (filtroTipo === 'caducidad' && i.tipo === 'caducidad')
+      || (filtroTipo === 'otros' && !['pago', 'vacuna', 'desparasitante', 'puntos', 'gasto', 'caducidad'].includes(i.tipo)))
     .filter(i => !texto || i.titulo?.toLowerCase().includes(texto) || i.descripcion?.toLowerCase().includes(texto))
     .map(i => (i.origen === 'manual' ? { ...i, original: aFormulario(i) } : i));
   const conteoVista = { retrasado: 0, hoy: 0, pendiente: 0, completado: 0 };
