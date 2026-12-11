@@ -5,6 +5,15 @@ const puntos = require('../helpers/puntos');
 
 let admin, base, prod, prod2;
 
+// Estas pruebas revisan el funcionamiento (canje, cancelación, edición, ciclos...) con las tasas
+// originales x1 / x1.5 / x2. Las tasas vigentes (0.5 / 1 / 1.5 desde 2026-12-11) se prueban en 86-puntos-tasas.
+const tasasVigentes = puntos.REGLAS.niveles.map(n => n.multiplicador);
+beforeAll(() => {
+  const originales = { bronce: 1, plata: 1.5, oro: 2 };
+  puntos.REGLAS.niveles.forEach(n => { n.multiplicador = originales[n.nivel]; });
+});
+afterAll(() => { puntos.REGLAS.niveles.forEach((n, i) => { n.multiplicador = tasasVigentes[i]; }); });
+
 beforeEach(async () => {
   await h.resetAislado();
   admin = await h.login('admin');

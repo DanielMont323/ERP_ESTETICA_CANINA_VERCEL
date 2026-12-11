@@ -1,14 +1,15 @@
 /**
  * Programa de puntos de lealtad (reglas acordadas con el cliente el 2026-11-28).
  *
- * - 1 punto por cada $10 pagados con dinero (cualquier método), redondeado hacia abajo, en artículos
+ * - Puntos por cada $10 pagados con dinero (cualquier método) según el nivel, redondeado hacia abajo, en artículos
  *   SIN descuento. No dan puntos: lo pagado con puntos, artículos con descuento, ventas con descuento
  *   de empleado, ventas sin cliente ni Mercado Libre con ajuste manual.
  * - 1 punto = $1. Sin mínimo. Solo en artículos sin descuento. Lo que no se usa se conserva.
  * - Ciclo de 6 meses por cliente: empieza el día de su primer punto; al terminar, el saldo vuelve a 0
  *   y el siguiente ciclo empieza ese mismo día.
  * - Niveles según lo consumido en el ciclo (sube en cuanto lo rebasa, incluida la compra que lo rebasa):
- *   bronce x1, plata x1.5 (desde $3,000), oro x2 (más de $6,000).
+ *   puntos por cada $10: bronce 0.5, plata 1 (desde $3,000), oro 1.5 (más de $6,000).
+ *   (Cambiado el 2026-12-11; antes 1, 1.5 y 2. Cada venta guarda su multiplicador: las anteriores no cambian.)
  * - Bonos: cumpleaños de cada mascota (10), referido (5 a cada uno en la primera compra del nuevo),
  *   publicaciones y reseñas en redes (1 a 3).
  * - Ajustes manuales: motivo y PIN de 4 dígitos. El saldo nunca queda negativo.
@@ -33,9 +34,9 @@ const REGLAS = {
   mesesCiclo: 6,
   // De mayor a menor: el primero que se cumple
   niveles: [
-    { nivel: 'oro', multiplicador: 2, cumple: (c) => c > 6000, desde: 6000.01 },
-    { nivel: 'plata', multiplicador: 1.5, cumple: (c) => c >= 3000, desde: 3000 },
-    { nivel: 'bronce', multiplicador: 1, cumple: () => true, desde: 0 }
+    { nivel: 'oro', multiplicador: 1.5, cumple: (c) => c > 6000, desde: 6000.01 },
+    { nivel: 'plata', multiplicador: 1, cumple: (c) => c >= 3000, desde: 3000 },
+    { nivel: 'bronce', multiplicador: 0.5, cumple: () => true, desde: 0 }
   ],
   bonoCumpleanos: 10,
   bonoReferido: 5,

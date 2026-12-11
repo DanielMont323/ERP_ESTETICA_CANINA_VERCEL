@@ -120,7 +120,7 @@ const PuntosClienteModal = ({ cliente, onClose }) => {
                 </div>
                 <div className="rounded-xl bg-gray-50 dark:bg-dark-bg p-3">
                   <p className="text-xs text-gray-500">Nivel</p>
-                  <p className="text-lg font-semibold">{NIVEL[datos.nivel]} <span className="text-sm font-normal">x{datos.multiplicador}</span></p>
+                  <p className="text-lg font-semibold">{NIVEL[datos.nivel]} <span className="text-sm font-normal">{datos.multiplicador} pto por cada $10</span></p>
                   {datos.siguienteNivel && <p className="text-xs text-gray-500">Faltan ${datos.siguienteNivel.faltan.toLocaleString('es-MX')} para {NIVEL[datos.siguienteNivel.nivel]}</p>}
                 </div>
                 <div className="rounded-xl bg-gray-50 dark:bg-dark-bg p-3">

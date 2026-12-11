@@ -117,9 +117,9 @@ const Puntos = () => {
           <div className="card">
             <div className="card-body text-sm space-y-1 text-gray-700 dark:text-dark-textSecondary">
               <h3 className="font-medium text-gray-900 dark:text-dark-text mb-2">Reglas</h3>
-              <p>• 1 punto por cada ${config.reglas.pesosPorPunto} pagados con dinero, en artículos sin descuento.</p>
+              <p>• Puntos por cada ${config.reglas.pesosPorPunto} pagados con dinero, en artículos sin descuento, según el nivel (abajo). Se redondea hacia abajo.</p>
               <p>• 1 punto = ${config.reglas.valorPunto}. Se usan como descuento en artículos sin descuento; lo que sobra se conserva.</p>
-              <p>• Niveles por consumo en el ciclo: {config.reglas.niveles.slice().reverse().map(n => `${NIVEL[n.nivel]} x${n.multiplicador}${n.nivel === 'oro' ? ' (más de $6,000)' : n.desde > 0 ? ` (desde $${Math.round(n.desde).toLocaleString('es-MX')})` : ''}`).join(', ')}.</p>
+              <p>• Niveles por consumo en el ciclo: {config.reglas.niveles.slice().reverse().map(n => `${NIVEL[n.nivel]} ${n.multiplicador} pto${n.nivel === 'oro' ? ' (más de $6,000)' : n.desde > 0 ? ` (desde $${Math.round(n.desde).toLocaleString('es-MX')})` : ''}`).join(', ')} por cada ${config.reglas.pesosPorPunto}.</p>
               <p>• Cada {config.reglas.mesesCiclo} meses desde su primer punto el saldo vuelve a 0 (aviso en Recordatorios 15 días antes).</p>
               <p>• Bonos: cumpleaños de cada mascota {config.reglas.bonoCumpleanos} pts; recomendación {config.reglas.bonoReferido} pts a cada uno en la primera compra; redes de 1 a 3 pts.</p>
               <p>• Ventas sin cliente y ventas anteriores al programa no generan puntos.</p>
