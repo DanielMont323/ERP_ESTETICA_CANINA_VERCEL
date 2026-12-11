@@ -439,7 +439,11 @@ router.patch('/:id/pagar', authenticateToken, async (req, res) => {
       });
     }
 
-    if (amount > cuenta.saldo) {
+    // Se compara en centavos: el saldo puede traer fracciones (ej. 0.0086) que en pantalla se ven como $0.01
+    if (!(Number(amount) > 0)) {
+      return res.status(400).json({ success: false, message: 'El monto debe ser mayor a 0' });
+    }
+    if (Math.round(Number(amount) * 100) > Math.round((cuenta.saldo || 0) * 100)) {
       return res.status(400).json({
         success: false,
         message: 'El monto excede el saldo pendiente'

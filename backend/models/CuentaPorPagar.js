@@ -192,12 +192,15 @@ cuentaPorPagarSchema.methods.addPayment = function(amount, paymentMethod, user, 
   if (saldoActual < 0) saldoActual = 0;
   
   // Validar que el pago no exceda el saldo
-  if (amount > saldoActual) {
-    throw new Error(`El pago excede el saldo pendiente. Saldo: ${saldoActual}, Pago: ${amount}`);
+  // En centavos: el saldo puede traer fracciones (ej. 0.0086 por costos con IVA incluido)
+  // que en pantalla se ven como $0.01
+  if (Math.round(amount * 100) > Math.round(saldoActual * 100)) {
+    throw new Error(`El pago excede el saldo pendiente. Saldo: ${saldoActual.toFixed(2)}, Pago: ${amount}`);
   }
-  
-  // Calcular nuevo saldo
-  const nuevoSaldo = saldoActual - amount;
+
+  // Calcular nuevo saldo (lo que quede por debajo de medio centavo cuenta como pagado)
+  let nuevoSaldo = saldoActual - amount;
+  if (nuevoSaldo < 0.005) nuevoSaldo = 0;
   
   // Si el descuento está disponible y es el primer pago, marcarlo como aplicado
   if (discountAvailable && !this.descuentoAplicado) {
