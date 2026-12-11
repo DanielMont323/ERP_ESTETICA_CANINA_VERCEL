@@ -400,6 +400,8 @@ const Sales = () => {
   const [manualTotal, setManualTotal] = useState('');
   const [manualNetIncome, setManualNetIncome] = useState('');
   const [useManualFinancials, setUseManualFinancials] = useState(false);
+  // Mercado Libre con valores manuales (solo admin): cada pieza lleva su propio precio
+  const mlPreciosPorPieza = saleChannel === 'mercado_libre' && useManualFinancials && userRole === 'admin';
 
   const fetchSales = useCallback(async () => {
     try {
@@ -813,8 +815,9 @@ const Sales = () => {
     // Para productos: agrupar por item y type (mascota opcional)
     let existingItem = null;
 
-    if (type === 'servicio') {
-      // Servicios: no agrupar, siempre crear nuevo item
+    if (type === 'servicio' || mlPreciosPorPieza) {
+      // Servicios: no agrupar, siempre crear nuevo item.
+      // Mercado Libre con valores manuales: cada pieza en su renglón para ponerle su propio precio.
       existingItem = null;
     } else {
       // Productos: buscar item con mismo item y type (sin importar mascota)
@@ -861,6 +864,7 @@ const Sales = () => {
         type,
         quantity: 1,
         unitPrice: Number(item.price), // Precio original sin descuento
+        precioLista: Number(item.price), // Para regresar al precio normal si se quita Mercado Libre
         name: item.name,
         category: item.category,
         nextDoseDate: '',
@@ -1359,6 +1363,44 @@ const Sales = () => {
     }
   };
 
+  // Renglón con precio nuevo: recalcula subtotal y descuento con la misma regla que updateQuantity
+  const conPrecio = (item, unitPrice) => {
+    const r2 = n => Math.round(n * 100) / 100;
+    const antes = r2(item.quantity * unitPrice);
+    let descuento = 0;
+    if (item.discountType === 'porcentaje') descuento = r2(antes * ((item.discountValue || 0) / 100));
+    else if (item.discountType === 'monto') descuento = r2(Math.min(item.discountValue || 0, antes));
+    return { ...item, unitPrice, subtotalBeforeDiscount: antes, discountAmount: descuento, subtotalAfterDiscount: r2(antes - descuento) };
+  };
+
+  // Mercado Libre (valores manuales): precio de cada pieza
+  const updateUnitPrice = (index, value) => {
+    const precio = value === '' ? '' : Math.max(0, Number(value));
+    if (precio !== '' && !Number.isFinite(precio)) return;
+    setCart(cart.map((item, i) => (i === index ? { ...conPrecio(item, precio === '' ? 0 : precio), precioTexto: value } : item)));
+  };
+
+  // Mercado Libre (valores manuales): un renglón de N piezas pasa a N renglones de 1 pieza
+  const separarPiezas = (index) => {
+    const item = cart[index];
+    const piezas = Array.from({ length: item.quantity }, (_, k) => conPrecio({
+      ...item,
+      quantity: 1,
+      discountType: 'ninguno', discountValue: 0,
+      aplicaciones: item.aplicaciones?.[k] ? [item.aplicaciones[k]] : []
+    }, item.unitPrice));
+    setCart([...cart.slice(0, index), ...piezas, ...cart.slice(index + 1)]);
+  };
+
+  // Al quitar Mercado Libre o los valores manuales, cada renglón vuelve a su precio normal
+  const restaurarPrecios = () => {
+    setCart(prev => prev.map(item => (
+      item.precioLista !== undefined && item.unitPrice !== item.precioLista
+        ? { ...conPrecio(item, item.precioLista), precioTexto: undefined }
+        : item
+    )));
+  };
+
   const updateItemDiscount = (index, field, value) => {
     if (employeeDiscountApplied) {
       toast.error('No puedes aplicar descuentos individuales mientras está activo el descuento de empleado del 20%');
@@ -1647,6 +1689,9 @@ const Sales = () => {
       // Mercado Libre: enviar valores financieros manuales si están activos
       if (saleChannel === 'mercado_libre' && useManualFinancials && userRole === 'admin') {
         saleData.manualFinancials = true;
+        // Lo que no se escriba a mano sale de los precios por pieza
+        saleData.subtotal = Math.round(calculateSubtotal() * 100) / 100;
+        saleData.total = Math.round(calculateTotal() * 100) / 100;
         if (manualSubtotal !== '') saleData.subtotal = parseFloat(manualSubtotal);
         if (manualTotal !== '') saleData.total = parseFloat(manualTotal);
         if (manualNetIncome !== '') saleData.netIncome = parseFloat(manualNetIncome);
@@ -2443,9 +2488,37 @@ const Sales = () => {
                                 <div className="flex items-center justify-between">
                                   <div className="flex-1">
                                     <p className="font-medium text-gray-900 dark:text-dark-text">{item.name}</p>
-                                    <p className="text-sm text-gray-500 dark:text-dark-textSecondary">
-                                      {formatCurrency(item.unitPrice)} c/u
-                                    </p>
+                                    {mlPreciosPorPieza ? (
+                                      <div className="flex flex-wrap items-center gap-2 mt-1">
+                                        <label className="text-xs text-gray-600 dark:text-dark-textSecondary" htmlFor={`precio-ml-${index}`}>Precio c/u $</label>
+                                        <input
+                                          id={`precio-ml-${index}`}
+                                          type="number"
+                                          min="0"
+                                          step="0.01"
+                                          value={item.precioTexto ?? item.unitPrice}
+                                          onChange={(e) => updateUnitPrice(index, e.target.value)}
+                                          className="form-input text-sm py-1 w-28"
+                                          aria-label={`Precio por pieza de ${item.name}`}
+                                        />
+                                        {item.precioLista !== undefined && Number(item.unitPrice) !== Number(item.precioLista) && (
+                                          <span className="text-xs text-gray-500 dark:text-dark-textSecondary">normal {formatCurrency(item.precioLista)}</span>
+                                        )}
+                                        {item.type === 'producto' && item.quantity > 1 && (
+                                          <button
+                                            type="button"
+                                            onClick={() => separarPiezas(index)}
+                                            className="text-xs font-medium text-brand-burgundy hover:underline"
+                                          >
+                                            Separar {item.quantity} piezas para ponerles precio distinto
+                                          </button>
+                                        )}
+                                      </div>
+                                    ) : (
+                                      <p className="text-sm text-gray-500 dark:text-dark-textSecondary">
+                                        {formatCurrency(item.unitPrice)} c/u
+                                      </p>
+                                    )}
                                   </div>
                                   <div className="flex items-center space-x-2">
                                     <button
@@ -2819,6 +2892,7 @@ const Sales = () => {
                           // Reset manual financials when changing channel
                           if (e.target.value !== 'mercado_libre') {
                             setUseManualFinancials(false);
+                            restaurarPrecios();
                             setManualSubtotal('');
                             setManualTotal('');
                             setManualNetIncome('');
@@ -2839,13 +2913,16 @@ const Sales = () => {
                           <input
                             type="checkbox"
                             checked={useManualFinancials}
-                            onChange={(e) => setUseManualFinancials(e.target.checked)}
+                            onChange={(e) => { setUseManualFinancials(e.target.checked); if (!e.target.checked) restaurarPrecios(); }}
                             className="mr-2 h-4 w-4 text-brand-burgundy focus:ring-primary-500 border-gray-300 rounded"
                           />
                           Editar valores financieros manualmente
                         </label>
                         {useManualFinancials && (
                           <div className="space-y-3">
+                            <p className="text-xs text-primary-900">
+                              Puedes cambiar el precio de cada pieza en el carrito. Si dejas Subtotal y Total vacíos se toman de esos precios.
+                            </p>
                             <div>
                               <label className="form-label text-sm">Subtotal</label>
                               <input
@@ -2855,7 +2932,7 @@ const Sales = () => {
                                 value={manualSubtotal}
                                 onChange={(e) => setManualSubtotal(e.target.value)}
                                 className="form-input"
-                                placeholder="0.00"
+                                placeholder={cart.reduce((s, i) => s + (i.subtotalBeforeDiscount || 0), 0).toFixed(2)}
                               />
                             </div>
                             <div>
@@ -2867,7 +2944,7 @@ const Sales = () => {
                                 value={manualTotal}
                                 onChange={(e) => setManualTotal(e.target.value)}
                                 className="form-input"
-                                placeholder="0.00"
+                                placeholder={(manualSubtotal !== '' ? Number(manualSubtotal) : cart.reduce((s, i) => s + (i.subtotalBeforeDiscount || 0), 0)).toFixed(2)}
                               />
                             </div>
                             <div>
