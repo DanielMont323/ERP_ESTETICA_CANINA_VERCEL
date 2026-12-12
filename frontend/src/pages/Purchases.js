@@ -306,7 +306,9 @@ const Purchases = () => {
   };
 
   const agregarEscaneado = async (product) => {
-    const idx = itemsRef.current.findIndex(i => i.product === product._id);
+    // Si hay varios lotes del mismo producto, la pieza escaneada se suma al último (el más reciente)
+    let idx = -1;
+    itemsRef.current.forEach((it, i) => { if (it.product === product._id) idx = i; });
     if (idx !== -1) {
       const nueva = (Number(itemsRef.current[idx].quantity) || 0) + 1;
       const actualizado = { ...itemsRef.current[idx], quantity: nueva };
@@ -345,6 +347,24 @@ const Purchases = () => {
 
   const handleItemExpirationChange = (index, fecha) => {
     cambiarItem(index, { expirationDate: fecha });
+  };
+
+  // Mismo producto con otra caducidad: abre un renglón nuevo (otro lote) justo debajo.
+  // Si el renglón tiene varias piezas, le pasa 1 al lote nuevo; si tiene 1, el lote nuevo suma 1 pieza.
+  const agregarOtroLote = (index) => {
+    const base = formData.items[index];
+    if (!base) return;
+    const qty = Number(base.quantity) || 0;
+    const nuevo = { ...base, quantity: 1, expirationDate: '' };
+    const items = [...formData.items];
+    if (qty > 1) items[index] = { ...base, quantity: qty - 1 };
+    items.splice(index + 1, 0, nuevo);
+    setFormData(prev => ({ ...prev, items }));
+    if (editingItemIndex !== null && editingItemIndex > index) setEditingItemIndex(editingItemIndex + 1);
+    if (editingItemIndex === index && qty > 1) setCurrentItem(prev => ({ ...prev, quantity: qty - 1 }));
+    toast.success(qty > 1
+      ? `Otro lote de ${base.productName}: se pasó 1 pieza al renglón nuevo. Ajusta piezas y caducidad.`
+      : `Otro lote de ${base.productName} con 1 pieza. Ajusta piezas y caducidad.`);
   };
 
   const handleAddItem = async () => {
@@ -1314,6 +1334,9 @@ const Purchases = () => {
                                 Caducidad
                                 <input type="date" value={item.expirationDate || ''} onChange={(e) => handleItemExpirationChange(index, e.target.value)} className="form-input text-xs py-1 w-36" />
                               </label>
+                              <button type="button" onClick={() => agregarOtroLote(index)} className="text-xs text-brand-burgundy hover:underline mt-1" aria-label={`Otro lote de ${item.productName || 'producto'} con otra caducidad`}>
+                                + Otro lote (otra caducidad)
+                              </button>
                             </div>
                             <button
                               type="button"
@@ -1441,6 +1464,15 @@ const Purchases = () => {
                                   className="form-input w-36"
                                   aria-label={`Caducidad de ${item.productName || 'producto'}`}
                                 />
+                                <button
+                                  type="button"
+                                  onClick={() => agregarOtroLote(index)}
+                                  className="block text-xs text-brand-burgundy hover:underline mt-1 whitespace-nowrap"
+                                  aria-label={`Otro lote de ${item.productName || 'producto'} con otra caducidad`}
+                                  title="El mismo producto pero con otra fecha de caducidad: se agrega en su propio renglón"
+                                >
+                                  + Otro lote
+                                </button>
                               </td>
                               <td className="whitespace-nowrap text-sm">
                                 <label className="flex items-center gap-1">
