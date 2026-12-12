@@ -1293,6 +1293,19 @@ const Purchases = () => {
                           Editando "{formData.items[editingItemIndex]?.productName}" de la lista: los cambios se guardan al momento.
                         </span>
                       )}
+                      {editingItemIndex !== null && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingItemIndex(null);
+                            setCurrentItem(prev => ({ ...prev, quantity: 1, expirationDate: '' }));
+                            toast(`Nuevo lote de ${formData.items[editingItemIndex]?.productName}: pon sus piezas y su caducidad y presiona Agregar`, { icon: 'ℹ️' });
+                          }}
+                          className="btn btn-secondary btn-md w-full sm:w-auto sm:ml-3 mt-2 sm:mt-0"
+                        >
+                          + Agregar como otro lote (otra caducidad)
+                        </button>
+                      )}
                     </div>
                   </div>
 
@@ -1467,11 +1480,11 @@ const Purchases = () => {
                                 <button
                                   type="button"
                                   onClick={() => agregarOtroLote(index)}
-                                  className="block text-xs text-brand-burgundy hover:underline mt-1 whitespace-nowrap"
+                                  className="block mt-1 whitespace-nowrap text-xs font-medium text-brand-burgundy border border-brand-burgundy rounded-md px-2 py-0.5 hover:bg-brand-burgundy hover:text-white transition-colors"
                                   aria-label={`Otro lote de ${item.productName || 'producto'} con otra caducidad`}
                                   title="El mismo producto pero con otra fecha de caducidad: se agrega en su propio renglón"
                                 >
-                                  + Otro lote
+                                  + Otro lote (otra caducidad)
                                 </button>
                               </td>
                               <td className="whitespace-nowrap text-sm">
