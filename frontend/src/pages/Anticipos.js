@@ -24,7 +24,7 @@ const fechaISO = f => { const d = new Date(f); return Number.isNaN(d.getTime()) 
 // Comprobante de 80 mm para el cliente
 function crearComprobante(a) {
   const ancho = 80;
-  const pdf = new jsPDF({ unit: 'mm', format: [ancho, 140 + (a.conceptos?.length ? 6 + a.conceptos.length * 9 : 0)] });
+  const pdf = new jsPDF({ unit: 'mm', format: [ancho, 140 + (a.conceptos?.length ? 11 + a.conceptos.length * 9 : 0)] });
   let y = 10;
   const centro = (t, tam = 9, negrita = false) => { pdf.setFont('helvetica', negrita ? 'bold' : 'normal'); pdf.setFontSize(tam); pdf.text(t, ancho / 2, y, { align: 'center' }); y += tam * 0.5; };
   const fila = (izq, der, negrita = false) => { pdf.setFont('helvetica', negrita ? 'bold' : 'normal'); pdf.setFontSize(9); pdf.text(izq, 6, y); pdf.text(der, ancho - 6, y, { align: 'right' }); y += 5; };
@@ -50,6 +50,9 @@ function crearComprobante(a) {
       pdf.text(partes, 6, y); pdf.text(dinero(c.monto), ancho - 6, y, { align: 'right' });
       y += partes.length * 4 + 0.5;
     });
+    if (sinAsignar(a) > 0) {
+      pdf.text('Sin asignar (a favor)', 6, y); pdf.text(dinero(sinAsignar(a)), ancho - 6, y, { align: 'right' }); y += 4.5;
+    }
     linea();
   }
   fila('Anticipo', dinero(a.monto), true);
@@ -110,6 +113,7 @@ const ComprobanteModal = ({ anticipo, onClose }) => {
           {anticipo.conceptos?.length > 0 && (
             <ul className="text-gray-700 dark:text-dark-text">
               {anticipo.conceptos.map((c, i) => <li key={i} className="flex justify-between gap-2"><span>{c.nombre}{c.cantidad > 1 ? ` x${c.cantidad}` : ''}</span><span>{dinero(c.monto)}</span></li>)}
+              {sinAsignar(anticipo) > 0 && <li className="flex justify-between gap-2 text-gray-500"><span>Sin asignar (a favor)</span><span>{dinero(sinAsignar(anticipo))}</span></li>}
             </ul>
           )}
           {anticipo.nota && <p className="text-gray-600 dark:text-dark-textSecondary">{anticipo.nota}</p>}
@@ -126,6 +130,8 @@ const ComprobanteModal = ({ anticipo, onClose }) => {
 
 // Lista de conceptos para mostrar: "Baño completo x1 $300.00"
 const textoConcepto = c => `${c.nombre}${c.cantidad > 1 ? ` x${c.cantidad}` : ''} ${dinero(c.monto)}`;
+// Parte del anticipo que no se asignó a ningún concepto (queda a favor)
+const sinAsignar = a => (a.conceptos?.length ? Math.round((a.monto - a.conceptos.reduce((s, c) => s + c.monto, 0)) * 100) / 100 : 0);
 
 // A qué productos/servicios va el anticipo y cuánto a cada uno. Deben sumar el monto del anticipo.
 const ConceptosAnticipo = ({ conceptos, setConceptos, monto }) => {
@@ -151,11 +157,25 @@ const ConceptosAnticipo = ({ conceptos, setConceptos, monto }) => {
   const agregar = (clave) => {
     const o = opciones.current[clave];
     if (!o) return;
-    const sugerido = falta > 0 ? falta : (Number(o.precio) || '');
-    setConceptos([...conceptos, { tipo: o.tipo, id: o.id, nombre: o.nombre, cantidad: 1, monto: sugerido === '' ? '' : String(sugerido) }]);
+    // Se sugiere el precio del catálogo, sin pasar de lo que queda por asignar
+    const precio = Number(o.precio) || 0;
+    let sugerido = precio > 0 ? precio : (falta > 0 ? falta : '');
+    if (sugerido !== '' && falta > 0 && sugerido > falta) sugerido = falta;
+    setConceptos([...conceptos, { tipo: o.tipo, id: o.id, nombre: o.nombre, precio, cantidad: 1, monto: sugerido === '' ? '' : String(sugerido) }]);
     setLlave(k => k + 1);
   };
   const cambiar = (i, cambios) => setConceptos(conceptos.map((c, j) => (j === i ? { ...c, ...cambios } : c)));
+  // Al cambiar la cantidad, si el monto era el precio × cantidad, se actualiza solo
+  const cambiarCantidad = (i, valor) => {
+    const c = conceptos[i];
+    const antes = Math.round((c.precio || 0) * (parseInt(c.cantidad, 10) || 0) * 100) / 100;
+    const n = parseInt(valor, 10);
+    const cambios = { cantidad: valor };
+    if (c.precio > 0 && n > 0 && Math.round((parseFloat(c.monto) || 0) * 100) === Math.round(antes * 100)) {
+      cambios.monto = String(Math.round(c.precio * n * 100) / 100);
+    }
+    cambiar(i, cambios);
+  };
 
   return (
     <div className="space-y-2 border rounded-lg p-3 dark:border-dark-border" data-testid="conceptos-anticipo">
@@ -175,7 +195,7 @@ const ConceptosAnticipo = ({ conceptos, setConceptos, monto }) => {
             <span className="text-xs text-gray-500">{c.tipo === 'servicio' ? 'Servicio' : 'Producto'} · </span>{c.nombre}
           </span>
           <label className="flex items-center gap-1 text-xs text-gray-500">Cant.
-            <input type="number" min="1" step="1" className="form-input w-16 py-1" value={c.cantidad} onChange={(e) => cambiar(i, { cantidad: e.target.value })} aria-label={`Cantidad de ${c.nombre}`} />
+            <input type="number" min="1" step="1" className="form-input w-16 py-1" value={c.cantidad} onChange={(e) => cambiarCantidad(i, e.target.value)} aria-label={`Cantidad de ${c.nombre}`} />
           </label>
           <label className="flex items-center gap-1 text-xs text-gray-500">$
             <input type="number" min="0" step="0.01" className="form-input w-24 py-1" value={c.monto} onChange={(e) => cambiar(i, { monto: e.target.value })} aria-label={`Anticipo para ${c.nombre}`} />
@@ -184,9 +204,11 @@ const ConceptosAnticipo = ({ conceptos, setConceptos, monto }) => {
         </div>
       ))}
       {conceptos.length > 0 && (
-        <p className={`text-xs font-medium ${Math.abs(falta) < 0.005 ? 'text-green-700' : 'text-red-600'}`} data-testid="cuadre-conceptos">
-          Repartido {dinero(asignado)} de {dinero(total)}
-          {Math.abs(falta) < 0.005 ? ' ✓' : falta > 0 ? ` · faltan ${dinero(falta)}` : ` · sobran ${dinero(-falta)}`}
+        <p className={`text-xs font-medium ${falta < -0.005 ? 'text-red-600' : 'text-green-700'}`} data-testid="cuadre-conceptos">
+          Asignado {dinero(asignado)} de {dinero(total)}
+          {falta < -0.005
+            ? ` · se pasa por ${dinero(-falta)}: baja algún monto o sube el anticipo`
+            : falta > 0.005 ? ` · ${dinero(falta)} quedan a favor sin asignar` : ' ✓'}
         </p>
       )}
     </div>
@@ -228,7 +250,7 @@ const FormularioAnticipo = ({ anticipo, esAdmin, onClose, onGuardado }) => {
     const listaConceptos = conceptos.map(c => ({ tipo: c.tipo, id: c.id, cantidad: parseInt(c.cantidad, 10), monto: parseFloat(c.monto) }));
     if (listaConceptos.length > 0) {
       const suma = Math.round(listaConceptos.reduce((s, c) => s + (c.monto || 0), 0) * 100);
-      if (suma !== Math.round(parseFloat(monto) * 100)) { toast.error(`Lo repartido (${dinero(suma / 100)}) debe ser igual al anticipo (${dinero(monto)})`); return; }
+      if (suma > Math.round(parseFloat(monto) * 100)) { toast.error(`Lo asignado (${dinero(suma / 100)}) no puede pasar del anticipo (${dinero(monto)})`); return; }
     }
     setGuardando(true);
     try {
@@ -411,7 +433,7 @@ const Anticipos = () => {
                     </p>
                     {a.nota && <p className="text-sm text-gray-700 dark:text-dark-text">{a.nota}</p>}
                     {a.conceptos?.length > 0 && (
-                      <p className="text-sm text-gray-700 dark:text-dark-text">Para: {a.conceptos.map(textoConcepto).join(' · ')}</p>
+                      <p className="text-sm text-gray-700 dark:text-dark-text">Para: {a.conceptos.map(textoConcepto).join(' · ')}{sinAsignar(a) > 0 ? ` · Sin asignar ${dinero(sinAsignar(a))}` : ''}</p>
                     )}
                     {a.aplicaciones?.length > 0 && (
                       <p className="text-xs text-gray-500 mt-0.5">

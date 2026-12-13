@@ -177,6 +177,7 @@ const CampoAnticipo = ({ monto, nota, onMonto, onNota, total, registrados = [], 
                 {a.conceptos?.length > 0 && (
                   <span className="block text-xs text-gray-600 dark:text-dark-textSecondary">
                     A cuenta de: {a.conceptos.map(c => `${c.nombre}${c.cantidad > 1 ? ` x${c.cantidad}` : ''} ${fmt(c.monto)}`).join(' · ')}
+                    {(() => { const libre = Math.round((a.monto - a.conceptos.reduce((s, c) => s + c.monto, 0)) * 100) / 100; return libre > 0 ? ` · Sin asignar ${fmt(libre)}` : ''; })()}
                   </span>
                 )}
               </span>

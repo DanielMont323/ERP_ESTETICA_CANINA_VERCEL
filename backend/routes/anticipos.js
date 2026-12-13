@@ -64,8 +64,8 @@ async function leerConceptos(conceptos, monto) {
     salida.push({ tipo, [tipo]: doc._id, nombre: doc.name, cantidad, monto: m });
   }
   const suma = r2(salida.reduce((s, c) => s + c.monto, 0));
-  if (Math.round(suma * 100) !== Math.round(r2(monto) * 100)) {
-    throw err(400, `Los conceptos suman $${suma.toFixed(2)} y el anticipo es de $${r2(monto).toFixed(2)}; deben cuadrar`);
+  if (Math.round(suma * 100) > Math.round(r2(monto) * 100)) {
+    throw err(400, `Los conceptos suman $${suma.toFixed(2)} y el anticipo es de $${r2(monto).toFixed(2)}; no pueden pasar del anticipo`);
   }
   return salida;
 }
@@ -182,12 +182,12 @@ router.put('/:id', async (req, res) => {
     if (fecha !== undefined) a.fecha = leerFecha(fecha);
     if (nota !== undefined) a.nota = String(nota || '').trim() || undefined;
     if (mascota !== undefined) a.mascota = await validarMascota(mascota || undefined, a.cliente);
-    // Conceptos: se reemplazan si se envían ([] los quita). Si cambia el monto, los que ya tenía deben seguir cuadrando.
+    // Conceptos: se reemplazan si se envían ([] los quita). Si baja el monto, los que ya tenía no pueden pasarse de él.
     if (conceptos !== undefined) {
       a.conceptos = await leerConceptos(conceptos, a.monto);
     } else if (a.conceptos?.length) {
       const suma = r2(a.conceptos.reduce((s, c) => s + c.monto, 0));
-      if (Math.round(suma * 100) !== Math.round(r2(a.monto) * 100)) {
+      if (Math.round(suma * 100) > Math.round(r2(a.monto) * 100)) {
         throw err(400, `Los conceptos suman $${suma.toFixed(2)} y el anticipo ahora es de $${r2(a.monto).toFixed(2)}; ajusta los conceptos`);
       }
     }

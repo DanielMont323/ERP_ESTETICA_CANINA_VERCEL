@@ -1,4 +1,5 @@
-// Anticipo con conceptos: a qué productos/servicios va y cuánto a cada uno (deben sumar el monto).
+// Anticipo con conceptos: a qué productos/servicios va y cuánto a cada uno (no pueden pasar del monto;
+// lo que sobra queda sin asignar, a favor del cliente).
 // Datos inventados; BD aislada de Jest.
 const h = require('./helpers/app');
 const Anticipo = require('../models/Anticipo');
@@ -36,10 +37,17 @@ test('se registra con sus conceptos (nombre del catálogo) y salen en los pendie
   expect(b.body.data).toHaveLength(1);
 });
 
-test('si los conceptos no suman el monto, se rechaza y no se registra nada', async () => {
-  const r = await registrar({ monto: 500, conceptos: conceptos(300, 150) });
+test('los conceptos pueden sumar menos que el anticipo (el resto queda sin asignar)', async () => {
+  const r = await registrar({ monto: 500, conceptos: conceptos(225, 105) });
+  expect(r.status).toBe(201);
+  expect(r.body.data).toMatchObject({ monto: 500, restante: 500 });
+  expect(r.body.data.conceptos.map(c => c.monto)).toEqual([225, 105]);
+});
+
+test('si los conceptos pasan del anticipo, se rechaza y no se registra nada', async () => {
+  const r = await registrar({ monto: 500, conceptos: conceptos(300, 250) });
   expect(r.status).toBe(400);
-  expect(r.body.message).toMatch(/suman \$450\.00 y el anticipo es de \$500\.00/);
+  expect(r.body.message).toMatch(/suman \$550\.00 y el anticipo es de \$500\.00; no pueden pasar del anticipo/);
   expect(await Anticipo.countDocuments()).toBe(0);
 });
 
@@ -58,18 +66,18 @@ test('sin conceptos funciona como antes y no guarda el campo', async () => {
   expect(doc.conceptos).toBeUndefined();
 });
 
-test('al editar: se pueden cambiar o quitar los conceptos; si el admin cambia el monto deben volver a cuadrar', async () => {
+test('al editar: se pueden cambiar o quitar los conceptos; si el admin baja el monto no puede quedar debajo de ellos', async () => {
   const a = (await registrar({ monto: 500, conceptos: conceptos(300, 200) })).body.data;
-  let r = await api('put', `/api/anticipos/${a._id}`, empleado.token).send({ conceptos: conceptos(250, 250) });
+  let r = await api('put', `/api/anticipos/${a._id}`, empleado.token).send({ conceptos: conceptos(250, 150) });
   expect(r.status).toBe(200);
-  expect(r.body.data.conceptos.map(c => c.monto)).toEqual([250, 250]);
+  expect(r.body.data.conceptos.map(c => c.monto)).toEqual([250, 150]);
 
-  r = await api('put', `/api/anticipos/${a._id}`).send({ monto: 600 });
+  r = await api('put', `/api/anticipos/${a._id}`).send({ monto: 350 });
   expect(r.status).toBe(400);
   expect(r.body.message).toMatch(/ajusta los conceptos/);
   expect((await Anticipo.findById(a._id).lean()).monto).toBe(500);
 
-  r = await api('put', `/api/anticipos/${a._id}`).send({ monto: 600, conceptos: conceptos(300, 300) });
+  r = await api('put', `/api/anticipos/${a._id}`).send({ monto: 600 });
   expect(r.status).toBe(200);
   expect(r.body.data.monto).toBe(600);
 

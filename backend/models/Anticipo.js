@@ -22,7 +22,7 @@ const anticipoSchema = new mongoose.Schema({
   fecha: { type: Date, required: true },
   nota: { type: String, trim: true },
   // Opcional (autorizado 2026-12-12): a qué productos/servicios va el anticipo y cuánto a cada uno.
-  // Si se captura, la suma de los montos es igual al monto del anticipo. Solo informativo al vender.
+  // Si se captura, la suma no pasa del monto; lo que sobra queda sin asignar (a favor). Solo informativo al vender.
   conceptos: {
     type: [{
       _id: false,
