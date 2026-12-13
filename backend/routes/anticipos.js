@@ -5,6 +5,8 @@ const mongoose = require('mongoose');
 const Anticipo = require('../models/Anticipo');
 const Cliente = require('../models/Cliente');
 const Mascota = require('../models/Mascota');
+const Producto = require('../models/Producto');
+const Servicio = require('../models/Servicio');
 const { requireAdmin } = require('../middleware/auth');
 const { getCurrentDateGMT7, parseCalendarDate } = require('../helpers/timezone');
 const { r2, usuarioDe, estadoDe } = require('../helpers/anticipos');
@@ -40,6 +42,34 @@ function leerMonto(monto) {
   return m;
 }
 
+// Conceptos del anticipo: [{ tipo: 'producto'|'servicio', id, cantidad, monto }].
+// El nombre se toma del catálogo. Si hay conceptos, deben sumar exactamente el monto.
+async function leerConceptos(conceptos, monto) {
+  if (conceptos === undefined || conceptos === null) return undefined;
+  if (!Array.isArray(conceptos)) throw err(400, 'Los conceptos del anticipo son inválidos');
+  if (conceptos.length === 0) return undefined;
+  if (conceptos.length > 50) throw err(400, 'Demasiados conceptos en el anticipo');
+  const salida = [];
+  for (const c of conceptos) {
+    const tipo = c?.tipo;
+    if (!['producto', 'servicio'].includes(tipo)) throw err(400, 'Cada concepto debe ser un producto o un servicio');
+    const id = c.id || c[tipo]?._id || c[tipo];
+    if (!id || !mongoose.Types.ObjectId.isValid(String(id))) throw err(400, `Elige el ${tipo} del concepto`);
+    const doc = await (tipo === 'producto' ? Producto : Servicio).findById(id).select('name');
+    if (!doc) throw err(404, `${tipo === 'producto' ? 'Producto' : 'Servicio'} del concepto no encontrado`);
+    const cantidad = Number(c.cantidad ?? 1);
+    if (!Number.isInteger(cantidad) || cantidad < 1) throw err(400, `La cantidad de "${doc.name}" debe ser un número entero mayor que 0`);
+    const m = r2(c.monto);
+    if (!Number.isFinite(Number(c.monto)) || m <= 0) throw err(400, `Escribe cuánto del anticipo va a "${doc.name}"`);
+    salida.push({ tipo, [tipo]: doc._id, nombre: doc.name, cantidad, monto: m });
+  }
+  const suma = r2(salida.reduce((s, c) => s + c.monto, 0));
+  if (Math.round(suma * 100) !== Math.round(r2(monto) * 100)) {
+    throw err(400, `Los conceptos suman $${suma.toFixed(2)} y el anticipo es de $${r2(monto).toFixed(2)}; deben cuadrar`);
+  }
+  return salida;
+}
+
 async function validarMascota(mascota, cliente) {
   if (!mascota) return undefined;
   if (!mongoose.Types.ObjectId.isValid(mascota)) throw err(400, 'Mascota inválida');
@@ -60,7 +90,7 @@ router.get('/', async (req, res) => {
     if (search && String(search).trim()) {
       const texto = String(search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const clientes = await Cliente.find({ $or: [{ name: { $regex: texto, $options: 'i' } }, { phone: { $regex: texto } }] }).select('_id').limit(500);
-      query.$or = [{ cliente: { $in: clientes.map(c => c._id) } }, { nota: { $regex: texto, $options: 'i' } }];
+      query.$or = [{ cliente: { $in: clientes.map(c => c._id) } }, { nota: { $regex: texto, $options: 'i' } }, { 'conceptos.nombre': { $regex: texto, $options: 'i' } }];
     }
     const [items, total, porCobrar] = await Promise.all([
       Anticipo.find(query).sort({ fecha: -1, _id: -1 }).skip((page - 1) * limit).limit(limit).populate(POBLAR),
@@ -108,14 +138,16 @@ router.get('/:id', async (req, res) => {
 // POST /api/anticipos { cliente, mascota?, monto, metodo, fecha?, nota? }
 router.post('/', async (req, res) => {
   try {
-    const { cliente, mascota, monto, metodo, fecha, nota } = req.body;
+    const { cliente, mascota, monto, metodo, fecha, nota, conceptos } = req.body;
     if (!cliente || !mongoose.Types.ObjectId.isValid(cliente)) throw err(400, 'Elige el cliente que dio el anticipo');
     if (!(await Cliente.exists({ _id: cliente }))) throw err(404, 'Cliente no encontrado');
     if (!Anticipo.METODOS.includes(metodo)) throw err(400, 'Método de pago inválido. Debe ser: efectivo, tarjeta o transferencia');
+    const montoOk = leerMonto(monto);
     const a = await Anticipo.create({
       cliente,
       mascota: await validarMascota(mascota, cliente),
-      monto: leerMonto(monto),
+      monto: montoOk,
+      conceptos: await leerConceptos(conceptos, montoOk),
       metodo,
       fecha: leerFecha(fecha),
       nota: nota ? String(nota).trim() : undefined,
@@ -135,7 +167,7 @@ router.put('/:id', async (req, res) => {
     const a = await Anticipo.findById(req.params.id);
     if (!a) throw err(404, 'Anticipo no encontrado');
     if (a.estado === 'cancelado') throw err(409, 'El anticipo está cancelado; ya no se puede editar');
-    const { monto, metodo, fecha, nota, mascota } = req.body;
+    const { monto, metodo, fecha, nota, mascota, conceptos } = req.body;
     const sensibles = [monto, metodo, fecha].some(v => v !== undefined);
     if (sensibles && req.user.role !== 'admin') throw err(403, 'Solo un administrador puede cambiar el monto, el método o la fecha');
     if (monto !== undefined) {
@@ -150,6 +182,15 @@ router.put('/:id', async (req, res) => {
     if (fecha !== undefined) a.fecha = leerFecha(fecha);
     if (nota !== undefined) a.nota = String(nota || '').trim() || undefined;
     if (mascota !== undefined) a.mascota = await validarMascota(mascota || undefined, a.cliente);
+    // Conceptos: se reemplazan si se envían ([] los quita). Si cambia el monto, los que ya tenía deben seguir cuadrando.
+    if (conceptos !== undefined) {
+      a.conceptos = await leerConceptos(conceptos, a.monto);
+    } else if (a.conceptos?.length) {
+      const suma = r2(a.conceptos.reduce((s, c) => s + c.monto, 0));
+      if (Math.round(suma * 100) !== Math.round(r2(a.monto) * 100)) {
+        throw err(400, `Los conceptos suman $${suma.toFixed(2)} y el anticipo ahora es de $${r2(a.monto).toFixed(2)}; ajusta los conceptos`);
+      }
+    }
     a.estado = estadoDe(a);
     await a.save();
     await a.populate(POBLAR);

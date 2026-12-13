@@ -1,8 +1,8 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import jsPDF from 'jspdf';
 import toast from 'react-hot-toast';
 import { Wallet, Plus, Search, X, Printer, Download, Share2, Pencil, Ban } from 'lucide-react';
-import { anticiposAPI, customersAPI, petsAPI } from '../services/api';
+import { anticiposAPI, customersAPI, petsAPI, productsAPI, servicesAPI } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 import { formatCalendarDate, hoyTepicISO } from '../helpers/dateUtils';
 import Autocomplete from '../components/Autocomplete';
@@ -24,7 +24,7 @@ const fechaISO = f => { const d = new Date(f); return Number.isNaN(d.getTime()) 
 // Comprobante de 80 mm para el cliente
 function crearComprobante(a) {
   const ancho = 80;
-  const pdf = new jsPDF({ unit: 'mm', format: [ancho, 140] });
+  const pdf = new jsPDF({ unit: 'mm', format: [ancho, 140 + (a.conceptos?.length ? 6 + a.conceptos.length * 9 : 0)] });
   let y = 10;
   const centro = (t, tam = 9, negrita = false) => { pdf.setFont('helvetica', negrita ? 'bold' : 'normal'); pdf.setFontSize(tam); pdf.text(t, ancho / 2, y, { align: 'center' }); y += tam * 0.5; };
   const fila = (izq, der, negrita = false) => { pdf.setFont('helvetica', negrita ? 'bold' : 'normal'); pdf.setFontSize(9); pdf.text(izq, 6, y); pdf.text(der, ancho - 6, y, { align: 'right' }); y += 5; };
@@ -41,6 +41,17 @@ function crearComprobante(a) {
   if (a.mascota?.name) fila('Mascota', a.mascota.name.slice(0, 28));
   fila('Método', METODO[a.metodo] || a.metodo);
   linea();
+  if (a.conceptos?.length) {
+    pdf.setFont('helvetica', 'bold'); pdf.setFontSize(8); pdf.text('A cuenta de:', 6, y); y += 4.5;
+    a.conceptos.forEach(c => {
+      const nombre = `${c.nombre}${c.cantidad > 1 ? ` x${c.cantidad}` : ''}`;
+      const partes = pdf.splitTextToSize(nombre, ancho - 34);
+      pdf.setFont('helvetica', 'normal'); pdf.setFontSize(8);
+      pdf.text(partes, 6, y); pdf.text(dinero(c.monto), ancho - 6, y, { align: 'right' });
+      y += partes.length * 4 + 0.5;
+    });
+    linea();
+  }
   fila('Anticipo', dinero(a.monto), true);
   if (a.usado > 0) fila('Usado en compras', dinero(a.usado));
   if (a.estado !== 'cancelado') fila('Saldo a favor', dinero(a.restante), true);
@@ -96,6 +107,11 @@ const ComprobanteModal = ({ anticipo, onClose }) => {
           <p><b>{anticipo.cliente?.name}</b>{anticipo.mascota?.name ? ` · ${anticipo.mascota.name}` : ''}</p>
           <p>{formatCalendarDate(anticipo.fecha)} · {METODO[anticipo.metodo]} · Folio {folioDe(anticipo)}</p>
           <p className="text-lg font-semibold">{dinero(anticipo.monto)}</p>
+          {anticipo.conceptos?.length > 0 && (
+            <ul className="text-gray-700 dark:text-dark-text">
+              {anticipo.conceptos.map((c, i) => <li key={i} className="flex justify-between gap-2"><span>{c.nombre}{c.cantidad > 1 ? ` x${c.cantidad}` : ''}</span><span>{dinero(c.monto)}</span></li>)}
+            </ul>
+          )}
           {anticipo.nota && <p className="text-gray-600 dark:text-dark-textSecondary">{anticipo.nota}</p>}
         </div>
         <div className="grid grid-cols-3 gap-2">
@@ -104,6 +120,75 @@ const ComprobanteModal = ({ anticipo, onClose }) => {
           <button className="btn btn-primary flex items-center justify-center gap-1" onClick={compartir}><Share2 className="h-4 w-4" /> Enviar</button>
         </div>
       </div>
+    </div>
+  );
+};
+
+// Lista de conceptos para mostrar: "Baño completo x1 $300.00"
+const textoConcepto = c => `${c.nombre}${c.cantidad > 1 ? ` x${c.cantidad}` : ''} ${dinero(c.monto)}`;
+
+// A qué productos/servicios va el anticipo y cuánto a cada uno. Deben sumar el monto del anticipo.
+const ConceptosAnticipo = ({ conceptos, setConceptos, monto }) => {
+  const opciones = useRef({});
+  const [llave, setLlave] = useState(0);
+  const total = Math.round((parseFloat(monto) || 0) * 100) / 100;
+  const asignado = Math.round(conceptos.reduce((s, c) => s + (parseFloat(c.monto) || 0), 0) * 100) / 100;
+  const falta = Math.round((total - asignado) * 100) / 100;
+
+  const buscar = async (q) => {
+    const [p, s] = await Promise.all([
+      productsAPI.getAll({ search: q, limit: 15 }).then(r => r.data.data || []).catch(() => []),
+      servicesAPI.getAll({ search: q, limit: 15, active: true }).then(r => r.data.data || []).catch(() => [])
+    ]);
+    const lista = [
+      ...s.map(x => ({ tipo: 'servicio', id: x._id, nombre: x.name, precio: x.price })),
+      ...p.map(x => ({ tipo: 'producto', id: x._id, nombre: x.name, precio: x.price }))
+    ];
+    lista.forEach(o => { opciones.current[`${o.tipo}:${o.id}`] = o; });
+    return lista;
+  };
+
+  const agregar = (clave) => {
+    const o = opciones.current[clave];
+    if (!o) return;
+    const sugerido = falta > 0 ? falta : (Number(o.precio) || '');
+    setConceptos([...conceptos, { tipo: o.tipo, id: o.id, nombre: o.nombre, cantidad: 1, monto: sugerido === '' ? '' : String(sugerido) }]);
+    setLlave(k => k + 1);
+  };
+  const cambiar = (i, cambios) => setConceptos(conceptos.map((c, j) => (j === i ? { ...c, ...cambios } : c)));
+
+  return (
+    <div className="space-y-2 border rounded-lg p-3 dark:border-dark-border" data-testid="conceptos-anticipo">
+      <label className="form-label mb-0">¿A qué va el anticipo? (opcional)</label>
+      <Autocomplete
+        key={llave}
+        placeholder="Buscar producto o servicio"
+        fetchOptions={buscar}
+        displayValue={(o) => o ? `${o.tipo === 'servicio' ? 'Servicio' : 'Producto'} · ${o.nombre}${o.precio ? ` · ${dinero(o.precio)}` : ''}` : ''}
+        getOptionValue={(o) => `${o.tipo}:${o.id}`}
+        value={null}
+        onChange={(clave) => clave && agregar(clave)}
+      />
+      {conceptos.map((c, i) => (
+        <div key={`${c.tipo}-${c.id}-${i}`} className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="flex-1 min-w-[140px] text-gray-800 dark:text-dark-text">
+            <span className="text-xs text-gray-500">{c.tipo === 'servicio' ? 'Servicio' : 'Producto'} · </span>{c.nombre}
+          </span>
+          <label className="flex items-center gap-1 text-xs text-gray-500">Cant.
+            <input type="number" min="1" step="1" className="form-input w-16 py-1" value={c.cantidad} onChange={(e) => cambiar(i, { cantidad: e.target.value })} aria-label={`Cantidad de ${c.nombre}`} />
+          </label>
+          <label className="flex items-center gap-1 text-xs text-gray-500">$
+            <input type="number" min="0" step="0.01" className="form-input w-24 py-1" value={c.monto} onChange={(e) => cambiar(i, { monto: e.target.value })} aria-label={`Anticipo para ${c.nombre}`} />
+          </label>
+          <button type="button" className="text-red-600" onClick={() => setConceptos(conceptos.filter((_, j) => j !== i))} aria-label={`Quitar ${c.nombre}`}><X className="h-4 w-4" /></button>
+        </div>
+      ))}
+      {conceptos.length > 0 && (
+        <p className={`text-xs font-medium ${Math.abs(falta) < 0.005 ? 'text-green-700' : 'text-red-600'}`} data-testid="cuadre-conceptos">
+          Repartido {dinero(asignado)} de {dinero(total)}
+          {Math.abs(falta) < 0.005 ? ' ✓' : falta > 0 ? ` · faltan ${dinero(falta)}` : ` · sobran ${dinero(-falta)}`}
+        </p>
+      )}
     </div>
   );
 };
@@ -118,6 +203,9 @@ const FormularioAnticipo = ({ anticipo, esAdmin, onClose, onGuardado }) => {
   const [metodo, setMetodo] = useState(anticipo?.metodo || 'efectivo');
   const [fecha, setFecha] = useState(anticipo ? fechaISO(anticipo.fecha) : hoyTepicISO());
   const [nota, setNota] = useState(anticipo?.nota || '');
+  const [conceptos, setConceptos] = useState(() => (anticipo?.conceptos || []).map(c => ({
+    tipo: c.tipo, id: c[c.tipo]?._id || c[c.tipo], nombre: c.nombre, cantidad: c.cantidad || 1, monto: String(c.monto)
+  })));
   const [guardando, setGuardando] = useState(false);
   const bloqueado = editando && !esAdmin;
 
@@ -137,16 +225,21 @@ const FormularioAnticipo = ({ anticipo, esAdmin, onClose, onGuardado }) => {
     e.preventDefault();
     if (!cliente?._id) { toast.error('Elige el cliente'); return; }
     if (!(parseFloat(monto) > 0)) { toast.error('Escribe el monto del anticipo'); return; }
+    const listaConceptos = conceptos.map(c => ({ tipo: c.tipo, id: c.id, cantidad: parseInt(c.cantidad, 10), monto: parseFloat(c.monto) }));
+    if (listaConceptos.length > 0) {
+      const suma = Math.round(listaConceptos.reduce((s, c) => s + (c.monto || 0), 0) * 100);
+      if (suma !== Math.round(parseFloat(monto) * 100)) { toast.error(`Lo repartido (${dinero(suma / 100)}) debe ser igual al anticipo (${dinero(monto)})`); return; }
+    }
     setGuardando(true);
     try {
       let r;
       if (editando) {
-        const datos = { nota, mascota: mascota || null };
+        const datos = { nota, mascota: mascota || null, conceptos: listaConceptos };
         if (esAdmin) Object.assign(datos, { monto: parseFloat(monto), metodo, fecha });
         r = await anticiposAPI.update(anticipo._id, datos);
         toast.success('Anticipo actualizado');
       } else {
-        r = await anticiposAPI.create({ cliente: cliente._id, mascota: mascota || undefined, monto: parseFloat(monto), metodo, fecha, nota });
+        r = await anticiposAPI.create({ cliente: cliente._id, mascota: mascota || undefined, monto: parseFloat(monto), metodo, fecha, nota, conceptos: listaConceptos });
         toast.success('Anticipo registrado');
       }
       onGuardado(r.data.data, !editando);
@@ -160,7 +253,7 @@ const FormularioAnticipo = ({ anticipo, esAdmin, onClose, onGuardado }) => {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center px-4">
       <div className="modal-overlay" onClick={onClose} />
-      <form onSubmit={guardar} className="relative modal-content max-w-md w-full p-5 space-y-3 animate-slide-up" data-testid="form-anticipo">
+      <form onSubmit={guardar} className="relative modal-content max-w-md w-full p-5 space-y-3 animate-slide-up max-h-[92vh] overflow-y-auto" data-testid="form-anticipo">
         <div className="flex justify-between items-center">
           <h3 className="text-lg font-semibold text-gray-900 dark:text-dark-text">{editando ? 'Editar anticipo' : 'Registrar anticipo'}</h3>
           <button type="button" onClick={onClose} className="text-gray-400 hover:text-gray-600" aria-label="Cerrar"><X className="h-5 w-5" /></button>
@@ -208,6 +301,7 @@ const FormularioAnticipo = ({ anticipo, esAdmin, onClose, onGuardado }) => {
           <label className="form-label">Fecha en que lo dio</label>
           <input type="date" className="form-input" value={fecha} max={hoyTepicISO()} onChange={(e) => setFecha(e.target.value)} disabled={bloqueado} />
         </div>
+        <ConceptosAnticipo conceptos={conceptos} setConceptos={setConceptos} monto={monto} />
         <div>
           <label className="form-label">Concepto o nota</label>
           <input type="text" className="form-input" value={nota} onChange={(e) => setNota(e.target.value)} placeholder="Ej. plaquitas Hueso y Circular" />
@@ -292,7 +386,7 @@ const Anticipos = () => {
         ))}
         <div className="relative flex-1 min-w-[200px]">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
-          <input className="form-input pl-10" placeholder="Buscar por cliente, teléfono o nota" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />
+          <input className="form-input pl-10" placeholder="Buscar por cliente, teléfono, nota o producto" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />
         </div>
       </div>
 
@@ -316,6 +410,9 @@ const Anticipos = () => {
                       {formatCalendarDate(a.fecha)} · {METODO[a.metodo]} · Folio {folioDe(a)}{a.usuario?.nombre ? ` · lo registró ${a.usuario.nombre}` : ''}
                     </p>
                     {a.nota && <p className="text-sm text-gray-700 dark:text-dark-text">{a.nota}</p>}
+                    {a.conceptos?.length > 0 && (
+                      <p className="text-sm text-gray-700 dark:text-dark-text">Para: {a.conceptos.map(textoConcepto).join(' · ')}</p>
+                    )}
                     {a.aplicaciones?.length > 0 && (
                       <p className="text-xs text-gray-500 mt-0.5">
                         Usado en: {a.aplicaciones.map(x => `venta del ${formatCalendarDate(x.venta?.date || x.fecha)} (${dinero(x.monto)})`).join(', ')}

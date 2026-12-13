@@ -21,6 +21,20 @@ const anticipoSchema = new mongoose.Schema({
   // Reloj de Tepic guardado como UTC (misma convención que las ventas)
   fecha: { type: Date, required: true },
   nota: { type: String, trim: true },
+  // Opcional (autorizado 2026-12-12): a qué productos/servicios va el anticipo y cuánto a cada uno.
+  // Si se captura, la suma de los montos es igual al monto del anticipo. Solo informativo al vender.
+  conceptos: {
+    type: [{
+      _id: false,
+      tipo: { type: String, enum: ['producto', 'servicio'], required: true },
+      producto: { type: mongoose.Schema.Types.ObjectId, ref: 'Producto' },
+      servicio: { type: mongoose.Schema.Types.ObjectId, ref: 'Servicio' },
+      nombre: { type: String, trim: true, required: true },
+      cantidad: { type: Number, min: 1, default: 1 },
+      monto: { type: Number, required: true, min: 0.01 }
+    }],
+    default: undefined
+  },
   usuario: usuarioSchema,
   estado: { type: String, enum: ESTADOS, default: 'pendiente' },
   // Cuánto se ha usado en ventas y en cuáles

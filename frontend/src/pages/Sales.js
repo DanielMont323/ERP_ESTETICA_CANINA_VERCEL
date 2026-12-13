@@ -174,6 +174,11 @@ const CampoAnticipo = ({ monto, nota, onMonto, onNota, total, registrados = [], 
               <span>
                 <b>{fmt(a.restante)}</b> · {a.fecha ? formatCalendarDate(a.fecha) : ''} · {a.metodo}
                 {a.mascota?.name ? ` · ${a.mascota.name}` : ''}{a.nota ? ` · ${a.nota}` : ''}
+                {a.conceptos?.length > 0 && (
+                  <span className="block text-xs text-gray-600 dark:text-dark-textSecondary">
+                    A cuenta de: {a.conceptos.map(c => `${c.nombre}${c.cantidad > 1 ? ` x${c.cantidad}` : ''} ${fmt(c.monto)}`).join(' · ')}
+                  </span>
+                )}
               </span>
             </label>
           ))}
