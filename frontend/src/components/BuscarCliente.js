@@ -41,8 +41,9 @@ const BuscarCliente = ({ value, onChange, excluirId, placeholder = 'Buscar por n
   }
 
   return (
-    <div className="relative">
-      <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400 pointer-events-none" />
+    <div>
+      <div className="relative">
+      <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400 pointer-events-none z-10" />
       <input
         type="text"
         value={texto}
@@ -55,6 +56,7 @@ const BuscarCliente = ({ value, onChange, excluirId, placeholder = 'Buscar por n
         autoComplete="off"
         autoFocus={autoFocus}
       />
+      </div>
       {abierto && texto.trim().length >= 2 && (
         <ul className="mt-1 w-full max-h-56 overflow-auto rounded-md border border-gray-200 dark:border-dark-border bg-white dark:bg-dark-card shadow-lg text-sm" role="listbox">
           {buscando && resultados.length === 0 && <li className="px-3 py-2 text-gray-500">Buscando…</li>}

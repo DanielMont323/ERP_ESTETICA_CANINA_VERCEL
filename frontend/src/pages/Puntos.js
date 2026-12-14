@@ -5,6 +5,7 @@ import { puntosAPI } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 import { formatCalendarDate } from '../helpers/dateUtils';
 import PuntosClienteModal from '../components/PuntosClienteModal';
+import BuscarCliente from '../components/BuscarCliente';
 
 const NIVEL = { bronce: 'Bronce', plata: 'Plata', oro: 'Oro' };
 const hoyISO = () => new Date(Date.now() - 7 * 3600000).toISOString().slice(0, 10);
@@ -64,6 +65,14 @@ const Puntos = () => {
       <div>
         <h1 className="text-2xl font-semibold text-gray-700 dark:text-dark-text flex items-center gap-2"><Star className="h-6 w-6 text-violet-600" /> Puntos</h1>
         <p className="mt-1 text-sm text-gray-600 dark:text-dark-textSecondary">Programa de lealtad: puntos en circulación, usados y reglas</p>
+      </div>
+
+      <div className="card">
+        <div className="card-body">
+          <label className="form-label">Consultar puntos de un cliente</label>
+          {/* key: al cerrar la ficha el buscador vuelve a quedar vacío */}
+          <BuscarCliente key={verCliente ? 'abierto' : 'cerrado'} value={null} onChange={(c) => c && setVerCliente(c)} ariaLabel="Buscar cliente para ver sus puntos" placeholder="Buscar cliente por nombre o teléfono" />
+        </div>
       </div>
 
       <div className="flex flex-wrap items-end gap-3">
