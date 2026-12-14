@@ -292,6 +292,7 @@ export const reportsAPI = {
   getSalesBehavior: (params) => api.get('/reports/sales-behavior', { params }),
   getInventory: () => api.get('/reports/inventory'),
   getCustomers: (params) => api.get('/reports/customers', { params }),
+  getNewCustomers: (params) => api.get('/reports/new-customers', { params }),
   getDashboard: () => api.get('/reports/dashboard'),
   getExpensesDetail: (params) => api.get('/reports/expenses-detail', { params }),
   getSalesDetail: (params) => api.get('/reports/sales-detail', { params }),

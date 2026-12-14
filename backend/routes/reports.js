@@ -958,6 +958,96 @@ router.get('/customers', async (req, res) => {
   }
 });
 
+// @route   GET /api/reports/new-customers
+// @desc    Clientes nuevos del periodo: cuántos se registraron, cómo nos conocieron,
+//          si ya compraron y cuánto, comparado con el periodo anterior. Solo lectura.
+router.get('/new-customers', async (req, res) => {
+  try {
+    const { period, startDate, endDate } = req.query;
+    const rango = rangoPeriodoTepic({ period, startDate, endDate }) || rangoPeriodoTepic({ period: 'month' });
+
+    // El rango viene como fecha de calendario (medianoche UTC = medianoche en Tepic).
+    // createdAt es la hora real, así que se recorre 7 horas para comparar con la hora de Tepic.
+    const OFFSET = 7 * 3600000;
+    const desde = new Date(rango.start.getTime() + OFFSET);
+    const hasta = new Date(rango.end.getTime() + OFFSET);
+    const largo = hasta.getTime() - desde.getTime() + 1;
+    const desdeAnterior = new Date(desde.getTime() - largo);
+    const hastaAnterior = new Date(desde.getTime() - 1);
+
+    const [clientes, anteriores, compradoresPeriodo] = await Promise.all([
+      Cliente.find({ isActive: true, createdAt: { $gte: desde, $lte: hasta } })
+        .select('name phone createdAt comoNosConocio referidoPor')
+        .populate('referidoPor', 'name')
+        .sort({ createdAt: -1 })
+        .lean(),
+      Cliente.countDocuments({ isActive: true, createdAt: { $gte: desdeAnterior, $lte: hastaAnterior } }),
+      Venta.distinct('customer', {
+        date: { $gte: rango.start, $lte: rango.end },
+        status: 'completada',
+        customer: { $exists: true, $ne: null }
+      })
+    ]);
+
+    const ids = clientes.map(c => c._id);
+    const compras = ids.length ? await Venta.aggregate([
+      { $match: { customer: { $in: ids }, status: 'completada', date: { $lte: rango.end } } },
+      { $group: { _id: '$customer', compras: { $sum: 1 }, gastado: { $sum: '$total' }, primeraCompra: { $min: '$date' } } }
+    ]) : [];
+    const porCliente = new Map(compras.map(c => [String(c._id), c]));
+
+    const porComo = {};
+    let referidos = 0;
+    const lista = clientes.map(c => {
+      const como = (c.comoNosConocio || '').trim() || 'Sin especificar';
+      porComo[como] = (porComo[como] || 0) + 1;
+      if (c.referidoPor) referidos++;
+      const v = porCliente.get(String(c._id));
+      return {
+        _id: c._id,
+        name: c.name,
+        phone: c.phone,
+        createdAt: c.createdAt,
+        comoNosConocio: c.comoNosConocio || '',
+        referidoPor: c.referidoPor ? c.referidoPor.name : null,
+        compras: v ? v.compras : 0,
+        gastado: v ? Math.round(v.gastado * 100) / 100 : 0,
+        primeraCompra: v ? v.primeraCompra : null
+      };
+    });
+
+    const yaCompraron = lista.filter(c => c.compras > 0);
+    const regresaron = lista.filter(c => c.compras > 1);
+    const gastado = Math.round(yaCompraron.reduce((s, c) => s + c.gastado, 0) * 100) / 100;
+    const idsNuevos = new Set(ids.map(String));
+    const nuevosEntreCompradores = compradoresPeriodo.filter(id => idsNuevos.has(String(id))).length;
+
+    res.json({
+      success: true,
+      data: {
+        resumen: {
+          nuevos: lista.length,
+          periodoAnterior: anteriores,
+          yaCompraron: yaCompraron.length,
+          regresaron: regresaron.length,
+          gastado,
+          ticketPromedio: yaCompraron.length ? Math.round((gastado / yaCompraron.length) * 100) / 100 : 0,
+          referidos,
+          clientesQueCompraron: compradoresPeriodo.length,
+          nuevosEntreCompradores
+        },
+        porComoNosConocio: Object.entries(porComo)
+          .map(([nombre, cantidad]) => ({ nombre, cantidad }))
+          .sort((a, b) => b.cantidad - a.cantidad),
+        clientes: lista
+      }
+    });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: 'Error al generar reporte de clientes nuevos' });
+  }
+});
+
 // @route   GET /api/reports/dashboard
 // @desc    Datos para dashboard principal
 router.get('/dashboard', async (req, res) => {

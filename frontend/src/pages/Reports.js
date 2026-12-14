@@ -3,7 +3,7 @@ import { reportsAPI } from '../services/api';
 import { hoyTepicISO } from '../helpers/dateUtils';
 import toast from 'react-hot-toast';
 import Skeleton, { SkeletonCard } from '../components/Skeleton';
-import { Download, TrendingUp, DollarSign, ShoppingCart, CreditCard, Store, Package } from 'lucide-react';
+import { Download, TrendingUp, DollarSign, ShoppingCart, CreditCard, Store, Package, UserPlus } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, LineChart, Line, PieChart, Pie, Cell } from 'recharts';
 
 const NOMBRES_CATEGORIA_GASTO = {
@@ -28,6 +28,8 @@ const Reports = () => {
   const [showSalesModal, setShowSalesModal] = useState(false);
   const [salesDetail, setSalesDetail] = useState(null);
   const [loadingSales, setLoadingSales] = useState(false);
+  const [clientesNuevos, setClientesNuevos] = useState(null);
+  const [verTodosNuevos, setVerTodosNuevos] = useState(false);
 
   const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6'];
 
@@ -61,6 +63,15 @@ const Reports = () => {
         } catch (behaviorError) {
           console.warn('No se pudo cargar comportamiento de ventas:', behaviorError);
           setSalesBehavior(null);
+        }
+
+        // Clientes nuevos del periodo (si falla, solo no se muestra el apartado)
+        try {
+          const nuevosRes = await reportsAPI.getNewCustomers(params);
+          setClientesNuevos(nuevosRes.data.data);
+        } catch (nuevosError) {
+          console.warn('No se pudo cargar clientes nuevos:', nuevosError);
+          setClientesNuevos(null);
         }
       } catch (error) {
         toast.error('Error al cargar reportes');
@@ -738,6 +749,117 @@ const Reports = () => {
           </div>
         </div>
       )}
+
+      {/* Clientes nuevos del periodo */}
+      {clientesNuevos && (() => {
+        const r = clientesNuevos.resumen;
+        const diferencia = r.nuevos - r.periodoAnterior;
+        const fechaCorta = (f) => f ? new Date(f).toLocaleDateString('es-MX', { timeZone: 'America/Mazatlan', day: 'numeric', month: 'short', year: 'numeric' }) : '';
+        const lista = verTodosNuevos ? clientesNuevos.clientes : clientesNuevos.clientes.slice(0, 10);
+        const maxComo = Math.max(1, ...clientesNuevos.porComoNosConocio.map(c => c.cantidad));
+        return (
+          <div className="card">
+            <div className="card-header flex items-center gap-2">
+              <UserPlus className="h-5 w-5 text-brand-burgundy" />
+              <h3 className="text-lg font-medium text-gray-600 dark:text-dark-textSecondary">CLIENTES NUEVOS</h3>
+            </div>
+            <div className="card-body space-y-5">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="rounded-lg bg-gray-50 dark:bg-dark-surface p-3">
+                  <p className="text-xs text-gray-500 dark:text-dark-textSecondary">Se registraron</p>
+                  <p className="text-2xl font-bold text-gray-700 dark:text-dark-text">{r.nuevos}</p>
+                  <p className={`text-xs ${diferencia > 0 ? 'text-green-600' : diferencia < 0 ? 'text-red-600' : 'text-gray-500 dark:text-dark-textSecondary'}`}>
+                    {diferencia === 0 ? 'Igual que' : `${diferencia > 0 ? '+' : ''}${diferencia} vs`} el periodo anterior ({r.periodoAnterior})
+                  </p>
+                </div>
+                <div className="rounded-lg bg-gray-50 dark:bg-dark-surface p-3">
+                  <p className="text-xs text-gray-500 dark:text-dark-textSecondary">Ya compraron</p>
+                  <p className="text-2xl font-bold text-gray-700 dark:text-dark-text">{r.yaCompraron}</p>
+                  <p className="text-xs text-gray-500 dark:text-dark-textSecondary">
+                    {r.nuevos > 0 ? `${Math.round((r.yaCompraron / r.nuevos) * 100)}% de los nuevos` : 'Sin clientes nuevos'}
+                  </p>
+                </div>
+                <div className="rounded-lg bg-gray-50 dark:bg-dark-surface p-3">
+                  <p className="text-xs text-gray-500 dark:text-dark-textSecondary">Ya regresaron</p>
+                  <p className="text-2xl font-bold text-gray-700 dark:text-dark-text">{r.regresaron}</p>
+                  <p className="text-xs text-gray-500 dark:text-dark-textSecondary">Compraron 2 veces o más</p>
+                </div>
+                <div className="rounded-lg bg-gray-50 dark:bg-dark-surface p-3">
+                  <p className="text-xs text-gray-500 dark:text-dark-textSecondary">Lo que han gastado</p>
+                  <p className="text-2xl font-bold text-gray-700 dark:text-dark-text">{formatCurrency(r.gastado)}</p>
+                  <p className="text-xs text-gray-500 dark:text-dark-textSecondary">
+                    {r.yaCompraron > 0 ? `${formatCurrency(r.ticketPromedio)} por cliente` : 'Aún sin compras'}
+                  </p>
+                </div>
+              </div>
+
+              {r.clientesQueCompraron > 0 && (
+                <p className="text-sm text-gray-600 dark:text-dark-textSecondary">
+                  De los <strong>{r.clientesQueCompraron}</strong> clientes que compraron en este periodo, <strong>{r.nuevosEntreCompradores}</strong> {r.nuevosEntreCompradores === 1 ? 'era nuevo' : 'eran nuevos'}.
+                  {r.referidos > 0 && <> {r.referidos} {r.referidos === 1 ? 'cliente nuevo llegó' : 'clientes nuevos llegaron'} recomendado por otro cliente.</>}
+                </p>
+              )}
+
+              {clientesNuevos.porComoNosConocio.length > 0 && (
+                <div>
+                  <h4 className="font-medium text-gray-600 dark:text-dark-textSecondary mb-2">¿Cómo nos conocieron?</h4>
+                  <div className="space-y-2">
+                    {clientesNuevos.porComoNosConocio.map(c => (
+                      <div key={c.nombre} className="flex items-center gap-3 text-sm">
+                        <span className="w-36 sm:w-48 shrink-0 truncate text-gray-600 dark:text-dark-textSecondary" title={c.nombre}>{c.nombre}</span>
+                        <div className="flex-1 h-3 rounded-full bg-gray-100 dark:bg-dark-surface overflow-hidden">
+                          <div className={`h-full rounded-full ${c.nombre === 'Sin especificar' ? 'bg-gray-300 dark:bg-gray-600' : 'bg-brand-burgundy'}`} style={{ width: `${(c.cantidad / maxComo) * 100}%` }} />
+                        </div>
+                        <span className="w-8 text-right font-semibold text-gray-700 dark:text-dark-text">{c.cantidad}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {clientesNuevos.clientes.length > 0 ? (
+                <div>
+                  <h4 className="font-medium text-gray-600 dark:text-dark-textSecondary mb-2">Lista de clientes nuevos</h4>
+                  <div className="divide-y divide-gray-100 dark:divide-dark-border border border-gray-200 dark:border-dark-border rounded-lg">
+                    {lista.map(c => (
+                      <div key={c._id} className="flex items-start justify-between gap-3 p-3">
+                        <div className="min-w-0">
+                          <p className="font-medium text-gray-700 dark:text-dark-text truncate">{c.name}</p>
+                          <p className="text-xs text-gray-500 dark:text-dark-textSecondary">
+                            {c.phone} · Registrado el {fechaCorta(c.createdAt)}
+                          </p>
+                          {(c.comoNosConocio || c.referidoPor) && (
+                            <p className="text-xs text-gray-500 dark:text-dark-textSecondary">
+                              {c.comoNosConocio}{c.referidoPor ? `${c.comoNosConocio ? ' · ' : ''}Recomendado por ${c.referidoPor}` : ''}
+                            </p>
+                          )}
+                        </div>
+                        <div className="text-right shrink-0">
+                          {c.compras > 0 ? (
+                            <>
+                              <p className="font-semibold text-gray-700 dark:text-dark-text">{formatCurrency(c.gastado)}</p>
+                              <p className="text-xs text-gray-500 dark:text-dark-textSecondary">{c.compras} {c.compras === 1 ? 'compra' : 'compras'}</p>
+                            </>
+                          ) : (
+                            <span className="text-xs px-2 py-1 rounded-full bg-amber-100 text-amber-800">Aún no compra</span>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  {clientesNuevos.clientes.length > 10 && (
+                    <button type="button" onClick={() => setVerTodosNuevos(v => !v)} className="mt-2 text-sm text-brand-burgundy hover:underline">
+                      {verTodosNuevos ? 'Ver menos' : `Ver los ${clientesNuevos.clientes.length}`}
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <p className="text-sm text-gray-500 dark:text-dark-textSecondary">No se registraron clientes nuevos en este periodo.</p>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Productos Más Vendidos */}
       {salesSummary && salesSummary.topProducts && (
