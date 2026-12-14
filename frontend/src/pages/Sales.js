@@ -289,6 +289,11 @@ const Sales = () => {
   const [editAmountReceived, setEditAmountReceived] = useState('');
   const [saleDate, setSaleDate] = useState('');
   const [editSaleDate, setEditSaleDate] = useState('');
+  // Formulario compacto: lo poco usado queda plegado hasta que se necesita
+  const [verFecha, setVerFecha] = useState(false);
+  const [verCatalogo, setVerCatalogo] = useState(false);
+  const [masOpciones, setMasOpciones] = useState(false);
+  const [editVerCatalogo, setEditVerCatalogo] = useState(false);
   const searchInputRef = useRef(null);
   const formRef = useRef(null);
   const userRole = user?.role || 'user';
@@ -396,7 +401,7 @@ const Sales = () => {
   }, [pets]);
 
   // Si se cierra la venta sin cobrar, se olvida el recordatorio
-  useEffect(() => { if (!showModal) { setDesdeRecordatorio(null); precargaPendiente.current = null; } }, [showModal]);
+  useEffect(() => { if (!showModal) { setDesdeRecordatorio(null); precargaPendiente.current = null; setVerFecha(false); setVerCatalogo(false); setMasOpciones(false); } }, [showModal]);
 
   // Navegación por teclado en formulario
   useKeyboardFormNavigation(formRef, showModal);
@@ -989,6 +994,7 @@ const Sales = () => {
         });
       }
       
+      setEditVerCatalogo(false);
       setShowEditModal(true);
     } catch (error) {
       console.error('Error al cargar venta para editar:', error);
@@ -1116,6 +1122,7 @@ const Sales = () => {
 
   const handleCloseEditModal = () => {
     setShowEditModal(false);
+    setEditVerCatalogo(false);
     setEditingSale(null);
     setEditCart([]);
     setEditCustomer(null);
@@ -2314,24 +2321,32 @@ const Sales = () => {
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
                   {/* Products and Services */}
                   <div className="lg:col-span-2 space-y-4 sm:space-y-6">
-                    {/* Sale Date */}
+                    {/* Customer Selection (la fecha es hoy salvo que se cambie) */}
+                    {(verFecha || saleDate) && (
+                      <div>
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <label className="form-label mb-0" htmlFor="fecha-venta">Fecha de venta</label>
+                          <button type="button" onClick={() => { setSaleDate(''); setVerFecha(false); }} className="text-xs text-brand-burgundy hover:underline">Usar hoy</button>
+                        </div>
+                        <input
+                          id="fecha-venta"
+                          type="date"
+                          value={saleDate}
+                          onChange={(e) => setSaleDate(e.target.value)}
+                          max={hoyTepicISO()}
+                          className="form-input"
+                        />
+                      </div>
+                    )}
                     <div>
-                      <label className="form-label">Fecha de venta (opcional)</label>
-                      <input
-                        type="date"
-                        value={saleDate}
-                        onChange={(e) => setSaleDate(e.target.value)}
-                        max={hoyTepicISO()}
-                        className="form-input"
-                      />
-                      <p className="text-xs text-gray-500 dark:text-dark-textSecondary mt-1">
-                        Si no seleccionas una fecha, se usará la fecha y hora actual
-                      </p>
-                    </div>
-
-                    {/* Customer Selection */}
-                    <div>
-                      <label className="form-label">Cliente (opcional)</label>
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label className="form-label mb-0">Cliente (opcional)</label>
+                        {!verFecha && !saleDate && (
+                          <button type="button" onClick={() => setVerFecha(true)} className="text-xs text-gray-500 dark:text-dark-textSecondary hover:text-brand-burgundy">
+                            Fecha: hoy · <span className="underline">Cambiar</span>
+                          </button>
+                        )}
+                      </div>
                       <Autocomplete
                         placeholder="Cliente general"
                         fetchOptions={fetchCustomersForAutocomplete}
@@ -2357,7 +2372,12 @@ const Sales = () => {
 
                     {/* Unified Search */}
                     <div>
-                      <label className="form-label">Buscar producto o servicio por nombre...</label>
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label className="form-label mb-0">Agregar producto o servicio</label>
+                        <button type="button" onClick={() => setVerCatalogo(v => !v)} className="text-xs text-brand-burgundy hover:underline">
+                          {verCatalogo ? 'Ocultar catálogo' : 'Ver catálogo'}
+                        </button>
+                      </div>
                       <input
                         ref={searchInputRef}
                         type="text"
@@ -2410,6 +2430,8 @@ const Sales = () => {
                       )}
                     </div>
 
+                    {verCatalogo && (
+                    <div className="space-y-4 border border-gray-200 dark:border-dark-border rounded-xl p-3">
                     {/* Products */}
                     <div>
                       <h4 className="font-medium text-gray-900 dark:text-dark-text mb-3">Productos</h4>
@@ -2461,10 +2483,10 @@ const Sales = () => {
                         ))}
                       </div>
                     </div>
-                  </div>
+                    </div>
+                    )}
 
-                  {/* Cart */}
-                  <div className="space-y-4">
+                    {/* Carrito (debajo del buscador) */}
                     <div>
                       <h4 className="font-semibold text-gray-900 dark:text-dark-text mb-3">Carrito</h4>
                       <div className="border border-gray-200 dark:border-dark-border rounded-xl p-4 space-y-3 bg-gray-50 dark:bg-dark-surface">
@@ -2523,6 +2545,19 @@ const Sales = () => {
                                     ) : (
                                       <p className="text-sm text-gray-500 dark:text-dark-textSecondary">
                                         {formatCurrency(item.unitPrice)} c/u
+                                        {!item.verDescuento && (item.discountType || 'ninguno') === 'ninguno' && !employeeDiscountApplied && (
+                                          <>
+                                            {' · '}
+                                            <button
+                                              type="button"
+                                              onClick={() => setCart(prev => prev.map((it, i) => (i === index ? { ...it, verDescuento: true } : it)))}
+                                              className="text-brand-burgundy hover:underline"
+                                              aria-label={`Poner descuento a ${item.name}`}
+                                            >
+                                              Descuento
+                                            </button>
+                                          </>
+                                        )}
                                       </p>
                                     )}
                                   </div>
@@ -2549,7 +2584,8 @@ const Sales = () => {
                                   </div>
                                 </div>
                                 
-                                {/* Descuento por item */}
+                                {/* Descuento por item: solo si se pidió o ya tiene descuento */}
+                                {(item.verDescuento || (item.discountType || 'ninguno') !== 'ninguno' || mlPreciosPorPieza) && (
                                 <div className="pl-2 bg-gray-50 dark:bg-dark-surface border border-gray-200 dark:border-dark-border rounded-lg p-2">
                                   <div className="flex items-center space-x-2">
                                     <select
@@ -2581,6 +2617,7 @@ const Sales = () => {
                                     </div>
                                   )}
                                 </div>
+                                )}
                                 {showAplicacionesSelector && (
                                   <div className="pl-2 bg-yellow-50 border border-yellow-200 rounded-lg p-2">
                                     <label className="text-xs font-semibold text-yellow-800">⚠️ Mascota a la que se aplicará (OBLIGATORIO):</label>
@@ -2717,26 +2754,18 @@ const Sales = () => {
                         )}
                       </div>
                     </div>
+                  </div>
 
-                    {/* Employee Discount Checkbox */}
-                    <div>
-                      <label className="flex items-center text-sm cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={employeeDiscountApplied}
-                          onChange={(e) => handleEmployeeDiscountToggle(e.target.checked)}
-                          className="mr-2"
-                        />
-                        Descuento de empleado (20%)
-                      </label>
-                    </div>
-
+                  {/* Cart */}
+                  <div className="space-y-4">
                     {/* Totals */}
                     <div className="border border-gray-200 dark:border-dark-border rounded-xl p-4 space-y-2 bg-white dark:bg-dark-card shadow-sm">
+                      {(calculateTotalDiscount() > 0 || calculateCardCommission() > 0) && (
                       <div className="flex justify-between">
                         <span>Subtotal:</span>
                         <span className="font-medium">{formatCurrency(calculateSubtotal())}</span>
                       </div>
+                      )}
                       {calculateTotalDiscount() > 0 && (
                         <div className="flex justify-between text-green-600 dark:text-green-400">
                           <span>{employeeDiscountApplied ? 'Descuento empleado (20%)' : 'Descuentos'}:</span>
@@ -2749,7 +2778,7 @@ const Sales = () => {
                           <span className="font-medium">{formatCurrency(calculateCardCommission())}</span>
                         </div>
                       )}
-                      <div className="flex justify-between text-lg font-bold border-t border-gray-200 dark:border-dark-border pt-2">
+                      <div className={`flex justify-between text-lg font-bold ${(calculateTotalDiscount() > 0 || calculateCardCommission() > 0) ? 'border-t border-gray-200 dark:border-dark-border pt-2' : ''}`}>
                         <span>Total:</span>
                         <span className="text-brand-burgundy">{formatCurrency(calculateTotal())}</span>
                       </div>
@@ -2765,36 +2794,12 @@ const Sales = () => {
                           </div>
                         </>
                       )}
-                      {userRole === 'admin' && (
-                        <div className="pt-2 border-t border-gray-200 dark:border-dark-border">
-                          <label className="flex items-center text-sm">
-                            <input
-                              type="checkbox"
-                              checked={useCustomCommission}
-                              onChange={(e) => setUseCustomCommission(e.target.checked)}
-                              className="mr-2"
-                            />
-                            Modificar comisión manual
-                          </label>
-                          {useCustomCommission && (
-                            <div className="mt-2">
-                              <input
-                                type="number"
-                                min="0"
-                                step="0.01"
-                                value={customCommission}
-                                onChange={(e) => setCustomCommission(e.target.value)}
-                                className="form-input"
-                                placeholder="Monto de comisión"
-                              />
-                            </div>
-                          )}
-                        </div>
-                      )}
-                      <div className="flex justify-between text-lg font-bold">
-                        <span>Ingreso Neto:</span>
-                        <span className="text-success-600">{formatCurrency(calculateNetIncome())}</span>
+                      {Math.abs(calculateNetIncome() - calculateTotal()) > 0.005 && (
+                      <div className="flex justify-between text-sm text-gray-600 dark:text-dark-textSecondary">
+                        <span>Ingreso neto (después de comisión):</span>
+                        <span className="font-medium text-success-600">{formatCurrency(calculateNetIncome())}</span>
                       </div>
+                      )}
                     </div>
 
                     {selectedCustomer?._id && !(saleChannel === 'mercado_libre' && useManualFinancials) && (
@@ -2808,16 +2813,18 @@ const Sales = () => {
                       />
                     )}
 
-                    <CampoAnticipo
-                      monto={anticipo}
-                      nota={anticipoNota}
-                      onMonto={setAnticipo}
-                      onNota={setAnticipoNota}
-                      total={calculateTotal() - puntosEnteros(puntosUsar)}
-                      registrados={anticiposCliente}
-                      seleccion={anticiposSel}
-                      onSeleccion={setAnticiposSel}
-                    />
+                    {anticiposCliente.length > 0 && (
+                      <CampoAnticipo
+                        monto={anticipo}
+                        nota={anticipoNota}
+                        onMonto={setAnticipo}
+                        onNota={setAnticipoNota}
+                        total={calculateTotal() - puntosEnteros(puntosUsar)}
+                        registrados={anticiposCliente}
+                        seleccion={anticiposSel}
+                        onSeleccion={setAnticiposSel}
+                      />
+                    )}
 
                     {/* Multiple Payments */}
                     <div>
@@ -2888,105 +2895,180 @@ const Sales = () => {
                       </div>
                     )}
 
-                    {/* Sale Channel */}
-                    <div>
-                      <label className="form-label">Canal de venta</label>
-                      <select
-                        value={saleChannel}
-                        onChange={(e) => {
-                          setSaleChannel(e.target.value);
-                          // Reset manual financials when changing channel
-                          if (e.target.value !== 'mercado_libre') {
-                            setUseManualFinancials(false);
-                            restaurarPrecios();
-                            setManualSubtotal('');
-                            setManualTotal('');
-                            setManualNetIncome('');
-                          }
-                        }}
-                        className="form-input"
-                      >
-                        <option value="local">Local comercial</option>
-                        <option value="mercado_libre">Mercado Libre</option>
-                        <option value="redes_sociales">Redes Sociales</option>
-                      </select>
-                    </div>
-
-                    {/* Mercado Libre - Manual Financials (Solo ADMIN) */}
-                    {saleChannel === 'mercado_libre' && userRole === 'admin' && (
-                      <div className="border border-primary-200 rounded-xl p-4 bg-primary-50">
-                        <label className="flex items-center text-sm font-medium text-primary-900 mb-3">
-                          <input
-                            type="checkbox"
-                            checked={useManualFinancials}
-                            onChange={(e) => { setUseManualFinancials(e.target.checked); if (!e.target.checked) restaurarPrecios(); }}
-                            className="mr-2 h-4 w-4 text-brand-burgundy focus:ring-primary-500 border-gray-300 rounded"
-                          />
-                          Editar valores financieros manualmente
-                        </label>
-                        {useManualFinancials && (
-                          <div className="space-y-3">
-                            <p className="text-xs text-primary-900">
-                              Puedes cambiar el precio de cada pieza en el carrito. Si dejas Subtotal y Total vacíos se toman de esos precios.
-                            </p>
-                            <div>
-                              <label className="form-label text-sm">Subtotal</label>
-                              <input
-                                type="number"
-                                min="0"
-                                step="0.01"
-                                value={manualSubtotal}
-                                onChange={(e) => setManualSubtotal(e.target.value)}
-                                className="form-input"
-                                placeholder={cart.reduce((s, i) => s + (i.subtotalBeforeDiscount || 0), 0).toFixed(2)}
-                              />
-                            </div>
-                            <div>
-                              <label className="form-label text-sm">Total</label>
-                              <input
-                                type="number"
-                                min="0"
-                                step="0.01"
-                                value={manualTotal}
-                                onChange={(e) => setManualTotal(e.target.value)}
-                                className="form-input"
-                                placeholder={(manualSubtotal !== '' ? Number(manualSubtotal) : cart.reduce((s, i) => s + (i.subtotalBeforeDiscount || 0), 0)).toFixed(2)}
-                              />
-                            </div>
-                            <div>
-                              <label className="form-label text-sm">Ingreso Neto</label>
-                              <input
-                                type="number"
-                                min="0"
-                                step="0.01"
-                                value={manualNetIncome}
-                                onChange={(e) => setManualNetIncome(e.target.value)}
-                                className="form-input"
-                                placeholder="0.00"
-                              />
-                            </div>
+                    {/* Más opciones: lo que se usa poco queda plegado; se abre solo si algo ya está puesto */}
+                    {(() => {
+                      const anticipoFuera = anticiposCliente.length > 0;
+                      const forzado = employeeDiscountApplied || saleChannel !== 'local' || !!notes.trim() || useCustomCommission || (!anticipoFuera && !!anticipo);
+                      const abierto = masOpciones || forzado;
+                      const resumen = [
+                        saleChannel === 'mercado_libre' ? 'Mercado Libre' : saleChannel === 'redes_sociales' ? 'Redes sociales' : 'Local',
+                        employeeDiscountApplied ? 'desc. empleado' : null,
+                        !anticipoFuera && anticipo ? 'con anticipo' : null,
+                        notes.trim() ? 'con notas' : null
+                      ].filter(Boolean).join(' · ');
+                      return (
+                        <div className="border border-gray-200 dark:border-dark-border rounded-xl">
+                          <button type="button" onClick={() => !forzado && setMasOpciones(v => !v)} aria-expanded={abierto} className="w-full flex items-center justify-between gap-2 px-3 py-2 text-sm text-left">
+                            <span className="font-medium text-gray-800 dark:text-dark-text">Más opciones</span>
+                            <span className="text-xs text-gray-500 dark:text-dark-textSecondary truncate">{resumen}{!forzado && (abierto ? ' ▲' : ' ▼')}</span>
+                          </button>
+                          {abierto && (
+                            <div className="px-3 pb-3 space-y-4 border-t border-gray-100 dark:border-dark-border pt-3">
+                          {/* Sale Channel */}
+                          <div>
+                            <label className="form-label">Canal de venta</label>
+                            <select
+                              value={saleChannel}
+                              onChange={(e) => {
+                                setSaleChannel(e.target.value);
+                                // Reset manual financials when changing channel
+                                if (e.target.value !== 'mercado_libre') {
+                                  setUseManualFinancials(false);
+                                  restaurarPrecios();
+                                  setManualSubtotal('');
+                                  setManualTotal('');
+                                  setManualNetIncome('');
+                                }
+                              }}
+                              className="form-input"
+                            >
+                              <option value="local">Local comercial</option>
+                              <option value="mercado_libre">Mercado Libre</option>
+                              <option value="redes_sociales">Redes Sociales</option>
+                            </select>
                           </div>
-                        )}
-                      </div>
-                    )}
 
-                    {/* Notes */}
-                    <div>
-                      <label className="form-label">Notas</label>
-                      <textarea
-                        value={notes}
-                        onChange={(e) => setNotes(e.target.value)}
-                        className="form-input"
-                        rows={3}
-                        placeholder="Notas adicionales..."
-                      />
-                    </div>
+                          {/* Mercado Libre - Manual Financials (Solo ADMIN) */}
+                          {saleChannel === 'mercado_libre' && userRole === 'admin' && (
+                            <div className="border border-primary-200 rounded-xl p-4 bg-primary-50">
+                              <label className="flex items-center text-sm font-medium text-primary-900 mb-3">
+                                <input
+                                  type="checkbox"
+                                  checked={useManualFinancials}
+                                  onChange={(e) => { setUseManualFinancials(e.target.checked); if (!e.target.checked) restaurarPrecios(); }}
+                                  className="mr-2 h-4 w-4 text-brand-burgundy focus:ring-primary-500 border-gray-300 rounded"
+                                />
+                                Editar valores financieros manualmente
+                              </label>
+                              {useManualFinancials && (
+                                <div className="space-y-3">
+                                  <p className="text-xs text-primary-900">
+                                    Puedes cambiar el precio de cada pieza en el carrito. Si dejas Subtotal y Total vacíos se toman de esos precios.
+                                  </p>
+                                  <div>
+                                    <label className="form-label text-sm">Subtotal</label>
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      step="0.01"
+                                      value={manualSubtotal}
+                                      onChange={(e) => setManualSubtotal(e.target.value)}
+                                      className="form-input"
+                                      placeholder={cart.reduce((s, i) => s + (i.subtotalBeforeDiscount || 0), 0).toFixed(2)}
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="form-label text-sm">Total</label>
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      step="0.01"
+                                      value={manualTotal}
+                                      onChange={(e) => setManualTotal(e.target.value)}
+                                      className="form-input"
+                                      placeholder={(manualSubtotal !== '' ? Number(manualSubtotal) : cart.reduce((s, i) => s + (i.subtotalBeforeDiscount || 0), 0)).toFixed(2)}
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="form-label text-sm">Ingreso Neto</label>
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      step="0.01"
+                                      value={manualNetIncome}
+                                      onChange={(e) => setManualNetIncome(e.target.value)}
+                                      className="form-input"
+                                      placeholder="0.00"
+                                    />
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          )}
+
+                          {/* Employee Discount Checkbox */}
+                          <div>
+                            <label className="flex items-center text-sm cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={employeeDiscountApplied}
+                                onChange={(e) => handleEmployeeDiscountToggle(e.target.checked)}
+                                className="mr-2"
+                              />
+                              Descuento de empleado (20%)
+                            </label>
+                          </div>
+
+                              {!anticipoFuera && (
+                          <CampoAnticipo
+                            monto={anticipo}
+                            nota={anticipoNota}
+                            onMonto={setAnticipo}
+                            onNota={setAnticipoNota}
+                            total={calculateTotal() - puntosEnteros(puntosUsar)}
+                            registrados={anticiposCliente}
+                            seleccion={anticiposSel}
+                            onSeleccion={setAnticiposSel}
+                          />
+                              )}
+                              {userRole === 'admin' && (
+                              <div className="">
+                                <label className="flex items-center text-sm">
+                                  <input
+                                    type="checkbox"
+                                    checked={useCustomCommission}
+                                    onChange={(e) => setUseCustomCommission(e.target.checked)}
+                                    className="mr-2"
+                                  />
+                                  Modificar comisión manual
+                                </label>
+                                {useCustomCommission && (
+                                  <div className="mt-2">
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      step="0.01"
+                                      value={customCommission}
+                                      onChange={(e) => setCustomCommission(e.target.value)}
+                                      className="form-input"
+                                      placeholder="Monto de comisión"
+                                    />
+                                  </div>
+                                )}
+                              </div>
+                              )}
+                          {/* Notes */}
+                          <div>
+                            <label className="form-label">Notas</label>
+                            <textarea
+                              value={notes}
+                              onChange={(e) => setNotes(e.target.value)}
+                              className="form-input"
+                              rows={2}
+                              placeholder="Notas adicionales..."
+                            />
+                          </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
               </div>
 
             {/* Footer Sticky */}
-            <div className="sticky bottom-0 bg-white dark:bg-dark-card p-6 border-t border-gray-200 dark:border-dark-border rounded-b-xl">
+            <div className="sticky bottom-0 bg-white dark:bg-dark-card p-4 sm:p-6 border-t border-gray-200 dark:border-dark-border rounded-b-xl">
               <div className="flex space-x-3">
                 <button
                   onClick={() => setShowModal(false)}
@@ -2997,10 +3079,11 @@ const Sales = () => {
                 <button
                   onClick={handleSubmitSale}
                   disabled={cart.length === 0}
-                  className="flex-1 btn btn-primary btn-md"
+                  className="flex-[2] btn btn-primary btn-md whitespace-nowrap"
+                  aria-label="Registrar Venta"
                 >
-                  <DollarSign className="h-4 w-4 mr-2" />
-                  Registrar Venta
+                  <DollarSign className="h-4 w-4 mr-1 shrink-0" />
+                  Cobrar {formatCurrency(Math.max(0, calculateTotal() - puntosEnteros(puntosUsar) - anticipoNueva(calculateTotal())))}
                 </button>
               </div>
             </div>
@@ -3070,7 +3153,12 @@ const Sales = () => {
 
                     {/* Unified Search for Edit */}
                     <div>
-                      <label className="form-label">Buscar producto o servicio por nombre...</label>
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label className="form-label mb-0">Agregar producto o servicio</label>
+                        <button type="button" onClick={() => setEditVerCatalogo(v => !v)} className="text-xs text-brand-burgundy hover:underline">
+                          {editVerCatalogo ? 'Ocultar catálogo' : 'Ver catálogo'}
+                        </button>
+                      </div>
                       <input
                         type="text"
                         value={editSearchQuery}
@@ -3116,6 +3204,8 @@ const Sales = () => {
                       )}
                     </div>
 
+                    {editVerCatalogo && (
+                    <div className="space-y-4 border border-gray-200 dark:border-dark-border rounded-xl p-3">
                     {/* Products */}
                     <div>
                       <h4 className="font-medium text-gray-900 dark:text-dark-text mb-3">Productos</h4>
@@ -3167,6 +3257,8 @@ const Sales = () => {
                         ))}
                       </div>
                     </div>
+                    </div>
+                    )}
                   </div>
 
                   {/* Edit Cart */}
@@ -3203,6 +3295,19 @@ const Sales = () => {
                                     <p className="font-medium text-gray-900 dark:text-dark-text">{item.name}</p>
                                     <p className="text-sm text-gray-500 dark:text-dark-textSecondary">
                                       {formatCurrency(item.unitPrice)} c/u
+                                      {!item.verDescuento && (item.discountType || 'ninguno') === 'ninguno' && !editEmployeeDiscountApplied && (
+                                        <>
+                                          {' · '}
+                                          <button
+                                            type="button"
+                                            onClick={() => setEditCart(prev => prev.map((it, i) => (i === index ? { ...it, verDescuento: true } : it)))}
+                                            className="text-brand-burgundy hover:underline"
+                                            aria-label={`Poner descuento a ${item.name}`}
+                                          >
+                                            Descuento
+                                          </button>
+                                        </>
+                                      )}
                                     </p>
                                   </div>
                                   <div className="flex items-center space-x-2">
@@ -3228,7 +3333,8 @@ const Sales = () => {
                                   </div>
                                 </div>
                                 
-                                {/* Descuento por item en edición */}
+                                {/* Descuento por item en edición: solo si se pidió o ya tiene descuento */}
+                                {(item.verDescuento || (item.discountType || 'ninguno') !== 'ninguno') && (
                                 <div className="pl-2 bg-gray-50 dark:bg-dark-surface border border-gray-200 dark:border-dark-border rounded-lg p-2">
                                   <div className="flex items-center space-x-2">
                                     <select
@@ -3260,6 +3366,7 @@ const Sales = () => {
                                     </div>
                                   )}
                                 </div>
+                                )}
                                 {showAplicacionesSelector && (
                                   <div className="pl-2 bg-yellow-50 border border-yellow-200 rounded-lg p-2">
                                     <label className="text-xs font-semibold text-yellow-800">⚠️ Mascota a la que se aplicará (OBLIGATORIO):</label>
