@@ -29,6 +29,12 @@ import {
 // Para reutilizar el formulario de edición de siempre con un elemento de la bandeja
 const aFormulario = (i) => ({ _id: i.recordatorioId, title: i.titulo, description: i.descripcion, type: i.tipo, priority: i.prioridad, date: i.fecha, status: i.status });
 
+// Se le avisó al dueño (WhatsApp o "Dueño notificado")
+const notificado = (i) => Boolean(i.avisosWhatsapp || i.duenoNotificado);
+// Avisado y su fecha todavía no llega: se oculta de la vista principal hasta que vuelva a tocar
+// (al cumplirse la semana sin respuesta, o el día de la cita confirmada). Se ven en "Dueños notificados".
+const esperandoRespuesta = (i, hoy) => notificado(i) && estadoActual(i, hoy) === 'pendiente';
+
 const ESTILO_ESTADO = {
   retrasado: { texto: 'Retrasado', badge: 'badge-danger', borde: 'border-l-4 border-l-danger-500' },
   hoy: { texto: 'Hoy', badge: 'badge-warning', borde: 'border-l-4 border-l-warning-500' },
@@ -42,7 +48,8 @@ const TIPOS = [
   { id: 'puntos', texto: 'Puntos por vencer' },
   { id: 'gastos', texto: 'Gastos por pagar' },
   { id: 'caducidad', texto: 'Productos por caducar' },
-  { id: 'otros', texto: 'Otros' }
+  { id: 'otros', texto: 'Otros' },
+  { id: 'notificados', texto: 'Dueños notificados' }
 ];
 const VISTAS = [
   { id: 'pendientes', texto: 'Pendientes' },
@@ -61,7 +68,7 @@ const textoCompletado = (c) => {
   return `Completado${c.fecha ? ` el ${fechaHora(c.fecha)}` : ''}${c.nombre ? ` por ${c.nombre}` : ''}`;
 };
 
-const Bandeja = ({ items, todos = [], onAvisar, onConfirmar, conteo, vista, setVista, filtroTipo, setFiltroTipo, hoy, onCompletar, onNotificar, onReagendar, onEditar, onVerPago, onEliminar, onRegistrarGasto, ocupado }) => (
+const Bandeja = ({ items, ocultos = 0, todos = [], onAvisar, onConfirmar, conteo, vista, setVista, filtroTipo, setFiltroTipo, hoy, onCompletar, onNotificar, onReagendar, onEditar, onVerPago, onEliminar, onRegistrarGasto, ocupado }) => (
   <div className="space-y-4">
     <div className="flex flex-col md:flex-row md:items-center gap-3">
       <div className="inline-flex rounded-lg border border-gray-200 dark:border-dark-border overflow-hidden" role="tablist" aria-label="Ver recordatorios">
@@ -88,10 +95,16 @@ const Bandeja = ({ items, todos = [], onAvisar, onConfirmar, conteo, vista, setV
         </p>
       )}
     </div>
+    {ocultos > 0 && (
+      <p className="text-sm text-gray-600 dark:text-dark-textSecondary bg-success-50 dark:bg-transparent rounded px-3 py-2" data-ocultos>
+        {ocultos} {ocultos === 1 ? 'recordatorio oculto: ya se avisó al dueño y espera respuesta' : 'recordatorios ocultos: ya se avisó al dueño y esperan respuesta'}. Vuelven a aparecer cuando les toque.{' '}
+        <button type="button" onClick={() => setFiltroTipo('notificados')} className="text-brand-burgundy font-medium underline">Ver dueños notificados</button>
+      </p>
+    )}
 
     {items.length === 0 ? (
       <div className="text-center py-10 text-gray-500 dark:text-dark-textSecondary">
-        {vista === 'completados' ? 'No hay recordatorios completados' : 'No hay recordatorios pendientes 🎉'}
+        {filtroTipo === 'notificados' ? 'No hay dueños notificados' : vista === 'completados' ? 'No hay recordatorios completados' : 'No hay recordatorios pendientes 🎉'}
       </div>
     ) : (
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -139,7 +152,7 @@ const Bandeja = ({ items, todos = [], onAvisar, onConfirmar, conteo, vista, setV
                 {item.avisosWhatsapp && (
                   <p className="text-xs flex items-start gap-1 text-success-700 bg-success-50 rounded px-2 py-1" data-aviso-whatsapp>
                     <MessageCircle className="h-3.5 w-3.5 shrink-0 mt-px" />
-                    Avisado por WhatsApp{item.avisosWhatsapp.veces > 1 ? ` (${item.avisosWhatsapp.veces} veces)` : ''} el {fechaHora(item.avisosWhatsapp.ultimo.en)}{item.avisosWhatsapp.ultimo.nombre ? ` por ${item.avisosWhatsapp.ultimo.nombre}` : ''}{pendiente && item.reagendado?.nota === item.avisosWhatsapp.ultimo.nota ? ` · si no confirma, vuelve a aparecer el ${formatCalendarDate(item.fecha)}` : ''}
+                    Avisado por WhatsApp{item.avisosWhatsapp.veces > 1 ? ` (${item.avisosWhatsapp.veces} veces)` : ''} el {fechaHora(item.avisosWhatsapp.ultimo.en)}{item.avisosWhatsapp.ultimo.nombre ? ` por ${item.avisosWhatsapp.ultimo.nombre}` : ''}{pendiente && item.reagendado?.nota === item.avisosWhatsapp.ultimo.nota ? (estado === 'pendiente' ? ` · si no confirma, vuelve a aparecer el ${formatCalendarDate(item.fecha)}` : ' · sin respuesta: toca volver a avisar') : ''}
                   </p>
                 )}
                 {item.duenoNotificado && !item.avisosWhatsapp && (
@@ -325,11 +338,16 @@ const Reminders = () => {
       || (filtroTipo === 'puntos' && i.tipo === 'puntos')
       || (filtroTipo === 'gastos' && i.tipo === 'gasto')
       || (filtroTipo === 'caducidad' && i.tipo === 'caducidad')
-      || (filtroTipo === 'otros' && !['pago', 'vacuna', 'desparasitante', 'puntos', 'gasto', 'caducidad'].includes(i.tipo)))
+      || (filtroTipo === 'otros' && !['pago', 'vacuna', 'desparasitante', 'puntos', 'gasto', 'caducidad'].includes(i.tipo))
+      || (filtroTipo === 'notificados' && notificado(i)))
     .filter(i => !texto || i.titulo?.toLowerCase().includes(texto) || i.descripcion?.toLowerCase().includes(texto))
     .map(i => (i.origen === 'manual' ? { ...i, original: aFormulario(i) } : i));
+  // En la vista principal se ocultan los ya avisados que esperan respuesta (salvo en el filtro "Dueños notificados")
+  const ocultarAvisados = vista === 'pendientes' && filtroTipo !== 'notificados';
+  const ocultos = ocultarAvisados ? bandejaFiltrada.filter(i => esperandoRespuesta(i, hoy)).length : 0;
+  const bandejaVisible = ocultarAvisados ? bandejaFiltrada.filter(i => !esperandoRespuesta(i, hoy)) : bandejaFiltrada;
   const conteoVista = { retrasado: 0, hoy: 0, pendiente: 0, completado: 0 };
-  bandejaFiltrada.forEach(i => { conteoVista[estadoActual(i, hoy)] += 1; });
+  bandejaVisible.forEach(i => { conteoVista[estadoActual(i, hoy)] += 1; });
 
   const fetchAutomaticReminders = async () => {
     try {
@@ -515,7 +533,7 @@ const Reminders = () => {
       )}
 
       {/* Manual Reminders */}
-      {!showAutomatic && <Bandeja items={bandejaFiltrada} conteo={conteoVista} vista={vista} setVista={setVista} filtroTipo={filtroTipo} setFiltroTipo={setFiltroTipo} hoy={hoy} todos={bandeja.items} onAvisar={avisarWhatsapp} onConfirmar={(grupo) => setCompletarDosis({ ...grupo[0], grupo, pasoInicial: 'reagendar', confirmarCita: true })} onCompletar={completar} onNotificar={notificar} onReagendar={(item) => setCompletarDosis({ ...item, pasoInicial: 'reagendar' })} onEditar={handleEditReminder} onVerPago={setDetallePago} onEliminar={handleDeleteReminder} onRegistrarGasto={setRegistrarGasto} ocupado={ocupado} />}
+      {!showAutomatic && <Bandeja items={bandejaVisible} ocultos={ocultos} conteo={conteoVista} vista={vista} setVista={setVista} filtroTipo={filtroTipo} setFiltroTipo={setFiltroTipo} hoy={hoy} todos={bandeja.items} onAvisar={avisarWhatsapp} onConfirmar={(grupo) => setCompletarDosis({ ...grupo[0], grupo, pasoInicial: 'reagendar', confirmarCita: true })} onCompletar={completar} onNotificar={notificar} onReagendar={(item) => setCompletarDosis({ ...item, pasoInicial: 'reagendar' })} onEditar={handleEditReminder} onVerPago={setDetallePago} onEliminar={handleDeleteReminder} onRegistrarGasto={setRegistrarGasto} ocupado={ocupado} />}
 
       {registrarGasto && (
         <RegistrarGastoModal item={registrarGasto} onClose={() => setRegistrarGasto(null)} onGuardado={() => { setRegistrarGasto(null); refrescar(); }} />
