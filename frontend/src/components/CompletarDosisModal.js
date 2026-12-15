@@ -14,7 +14,9 @@ const CompletarDosisModal = ({ item, onClose, onListo, pasoInicial = 'elegir' })
   const navigate = useNavigate();
   const [paso, setPaso] = useState(pasoInicial);
   const [nuevaFecha, setNuevaFecha] = useState('');
-  const [nota, setNota] = useState('');
+  const [nota, setNota] = useState(item.confirmarCita ? 'El dueño confirmó la cita' : '');
+  // "Confirmó cita": se cambia la fecha de todo el grupo (vacuna y desparasitación del mismo día)
+  const grupo = Array.isArray(item.grupo) && item.grupo.length ? item.grupo : [item];
   const [fecha, setFecha] = useState(hoyTepicISO());
   const [dias, setDias] = useState(item.diasSugeridos ? String(item.diasSugeridos) : '');
   const [observaciones, setObservaciones] = useState('');
@@ -53,8 +55,11 @@ const CompletarDosisModal = ({ item, onClose, onListo, pasoInicial = 'elegir' })
   const reagendar = async () => {
     setGuardando(true);
     try {
-      await remindersAPI.reagendarCarnet(item.carnetId, item.aplicacionId, { fecha: nuevaFecha, nota });
-      toast.success(`Recordatorio reagendado para el ${formatCalendarDate(`${nuevaFecha}T12:00:00Z`)}`);
+      for (const g of grupo) {
+        if (g.fecha && new Date(g.fecha).toISOString().slice(0, 10) === nuevaFecha) continue; // ya tiene esa fecha
+        await remindersAPI.reagendarCarnet(g.carnetId, g.aplicacionId, { fecha: nuevaFecha, nota });
+      }
+      toast.success(`${item.confirmarCita ? 'Cita agendada' : grupo.length > 1 ? 'Recordatorios reagendados' : 'Recordatorio reagendado'} para el ${formatCalendarDate(`${nuevaFecha}T12:00:00Z`)}`);
       onListo();
     } catch (e) {
       toast.error(e.response?.data?.message || 'No se pudo reagendar');
@@ -148,11 +153,16 @@ const CompletarDosisModal = ({ item, onClose, onListo, pasoInicial = 'elegir' })
 
           {paso === 'reagendar' && (
             <div className="space-y-3">
+              {item.confirmarCita && (
+                <p className="text-sm text-gray-700 dark:text-dark-textSecondary">
+                  Pon el día que el dueño confirmó. El recordatorio quedará para ese día{grupo.length > 1 ? ` (${grupo.map(g => g.titulo).join(' y ')})` : ''}.
+                </p>
+              )}
               <p className="text-sm text-gray-700 dark:text-dark-textSecondary">
                 Fecha actual del recordatorio: <strong>{formatCalendarDate(item.fecha)}</strong>
               </p>
               <div>
-                <label className="form-label" htmlFor="nueva-fecha">Nueva fecha</label>
+                <label className="form-label" htmlFor="nueva-fecha">{item.confirmarCita ? 'Fecha de la cita' : 'Nueva fecha'}</label>
                 <input id="nueva-fecha" type="date" className="form-input" value={nuevaFecha} min={hoyTepicISO()} onChange={e => setNuevaFecha(e.target.value)} />
               </div>
               <div>
@@ -165,7 +175,7 @@ const CompletarDosisModal = ({ item, onClose, onListo, pasoInicial = 'elegir' })
                   <button type="button" onClick={() => setPaso('elegir')} disabled={guardando} className="btn btn-secondary btn-md">Atrás</button>
                 )}
                 <button type="button" onClick={reagendar} disabled={guardando || !nuevaFecha || nuevaFecha < hoyTepicISO()} className="btn btn-primary btn-md">
-                  {guardando ? 'Guardando…' : 'Reagendar'}
+                  {guardando ? 'Guardando…' : item.confirmarCita ? 'Guardar cita' : 'Reagendar'}
                 </button>
               </div>
             </div>

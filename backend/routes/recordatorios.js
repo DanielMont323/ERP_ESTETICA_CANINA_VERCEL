@@ -6,7 +6,7 @@ const Mascota = require('../models/Mascota');
 const Producto = require('../models/Producto');
 const { getCurrentDateGMT7 } = require('../helpers/timezone');
 const mongoose = require('mongoose');
-const { construirBandeja, quien, hoyTepic, diaDe, proximaDosisEfectiva } = require('../helpers/recordatoriosBandeja');
+const { construirBandeja, quien, hoyTepic, diaDe, proximaDosisEfectiva, NOTA_AVISO_WHATSAPP, DIAS_REAVISO } = require('../helpers/recordatoriosBandeja');
 const { detallePago } = require('../helpers/recordatorioPago');
 const router = express.Router();
 
@@ -344,6 +344,47 @@ router.patch('/carnet/:carnetId/:aplicacionId/atender', async (req, res) => {
 // @desc    Registrar que se avisó al dueño. NO completa el recordatorio.
 router.patch('/carnet/:carnetId/:aplicacionId/notificar-dueno', async (req, res) => {
   await marcarAplicacion(req, res, 'duenoNotificado', 'Ya se había registrado el aviso al dueño', 'Aviso al dueño registrado');
+});
+
+// @route   POST /api/recordatorios/carnet/avisar-whatsapp
+// @desc    "Notificar cliente": el frontend abre WhatsApp con el mensaje y aquí se registra el aviso.
+//          Body: { aplicaciones: [{ carnetId, aplicacionId }] } (vacuna y desparasitación del mismo día van juntas).
+//          Por cada aplicación: registra duenoNotificado (solo el primero; no se sobrescribe) y reagenda el
+//          recordatorio a HOY + 7 días (entrada nueva en el historial "reagendado", con la nota de aviso),
+//          para que vuelva a aparecer si el dueño no confirma. proximaDosis no se toca.
+router.post('/carnet/avisar-whatsapp', async (req, res) => {
+  try {
+    const lista = Array.isArray(req.body?.aplicaciones) ? req.body.aplicaciones : [];
+    if (!lista.length || lista.length > 10) return res.status(400).json({ success: false, message: 'Indica qué recordatorios se avisaron' });
+    if (lista.some(a => !mongoose.isValidObjectId(a?.carnetId) || !mongoose.isValidObjectId(a?.aplicacionId))) {
+      return res.status(400).json({ success: false, message: 'Identificador inválido' });
+    }
+    const hoy = hoyTepic();
+    const vuelve = new Date(new Date(`${hoy}T12:00:00Z`).getTime() + DIAS_REAVISO * 86400000);
+    const avisados = [];
+    for (const { carnetId, aplicacionId } of lista) {
+      const carnet = await CarnetVacunacion.findOne({ _id: carnetId, 'vacunas._id': aplicacionId }).select('vacunas').lean();
+      if (!carnet) return res.status(404).json({ success: false, message: 'Aplicación no encontrada en el carnet' });
+      const ap = carnet.vacunas.find(v => String(v._id) === String(aplicacionId));
+      if (!ap.proximaDosis) return res.status(400).json({ success: false, message: 'Esta aplicación no tiene próxima dosis' });
+      if (ap.atendido?.fecha) continue; // ya se completó: no se reagenda
+      const valor = { fecha: new Date(), ...quien(req.user) };
+      const anterior = proximaDosisEfectiva(ap);
+      const update = { $push: { 'vacunas.$[a].reagendado': { fecha: vuelve, anterior, nota: NOTA_AVISO_WHATSAPP, ...quien(req.user), en: valor.fecha } } };
+      if (!ap.duenoNotificado?.fecha) update.$set = { 'vacunas.$[a].duenoNotificado': valor };
+      const r = await CarnetVacunacion.updateOne(
+        { _id: carnetId },
+        update,
+        { arrayFilters: [{ 'a._id': new mongoose.Types.ObjectId(aplicacionId), 'a.atendido.fecha': { $exists: false } }] }
+      );
+      if (r.modifiedCount) avisados.push(aplicacionId);
+    }
+    if (!avisados.length) return res.status(409).json({ success: false, message: 'El recordatorio ya estaba completado' });
+    res.json({ success: true, data: { avisados, vuelveAAparecer: vuelve }, message: 'Aviso registrado' });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: 'Error al registrar el aviso' });
+  }
 });
 
 // @route   POST /api/recordatorios/carnet/:carnetId/:aplicacionId/aplicar

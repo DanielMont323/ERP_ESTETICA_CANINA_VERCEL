@@ -30,6 +30,11 @@ function estadoPorFecha(fecha, ahora = new Date()) {
 
 const ORDEN_ESTADO = { retrasado: 0, hoy: 1, pendiente: 2, completado: 3 };
 
+// Aviso al dueño por WhatsApp ("Notificar cliente"): se reagenda a hoy + DIAS_REAVISO. La entrada del historial
+// "reagendado" lleva esta nota; así se cuentan los avisos sin agregar campos.
+const NOTA_AVISO_WHATSAPP = 'Aviso al dueño por WhatsApp; vuelve a aparecer en 1 semana si no confirma';
+const DIAS_REAVISO = 7;
+
 const quien = (u) => ({ usuario: u._id, nombre: u.name });
 
 // Fecha vigente del recordatorio de próxima dosis: la del último reagendado o, si no hay, proximaDosis.
@@ -70,6 +75,7 @@ function deCarnet(carnet, ap, siguiente, ahora) {
   const fechaVigente = proximaDosisEfectiva(ap);
   const reagendados = Array.isArray(ap.reagendado) ? ap.reagendado : [];
   const dueno = carnet.propietario && typeof carnet.propietario === 'object' ? carnet.propietario : null;
+  const avisos = reagendados.filter(r => r.nota === NOTA_AVISO_WHATSAPP);
   return {
     id: `carnet-${carnet._id}-${ap._id}`,
     origen: 'carnet',
@@ -87,6 +93,7 @@ function deCarnet(carnet, ap, siguiente, ahora) {
     estado: completado ? 'completado' : estadoPorFecha(fechaVigente, ahora),
     completado,
     duenoNotificado: ap.duenoNotificado?.fecha ? ap.duenoNotificado : null,
+    avisosWhatsapp: avisos.length ? { veces: avisos.length, ultimo: avisos[avisos.length - 1] } : null,
     puedeNotificarDueno: true,
     mascota: { id: mascota?._id || null, nombre: mascota?.name || carnet.nombreMascota },
     dueno: { id: dueno?._id || null, nombre: dueno?.name || carnet.nombrePropietario, telefono: dueno?.phone || null },
@@ -243,4 +250,4 @@ async function construirBandeja({ vista = 'pendientes', ahora = new Date() } = {
   return { items, conteo, hoy: hoyTepic(ahora), cuentasConRecordatorio };
 }
 
-module.exports = { construirBandeja, estadoPorFecha, hoyTepic, diaDe, quien, proximaDosisEfectiva };
+module.exports = { construirBandeja, estadoPorFecha, hoyTepic, diaDe, quien, proximaDosisEfectiva, NOTA_AVISO_WHATSAPP, DIAS_REAVISO };

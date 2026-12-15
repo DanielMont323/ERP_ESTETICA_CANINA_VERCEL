@@ -273,6 +273,7 @@ export const remindersAPI = {
   atenderCarnet: (carnetId, aplicacionId) => api.patch(`/recordatorios/carnet/${carnetId}/${aplicacionId}/atender`),
   reagendarCarnet: (carnetId, aplicacionId, data) => api.patch(`/recordatorios/carnet/${carnetId}/${aplicacionId}/reagendar`, data),
   notificarDuenoCarnet: (carnetId, aplicacionId) => api.patch(`/recordatorios/carnet/${carnetId}/${aplicacionId}/notificar-dueno`),
+  avisarWhatsapp: (aplicaciones) => api.post('/recordatorios/carnet/avisar-whatsapp', { aplicaciones }),
 };
 
 // Inventario (ajustes manuales)
