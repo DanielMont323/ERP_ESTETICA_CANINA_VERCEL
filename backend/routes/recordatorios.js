@@ -6,7 +6,7 @@ const Mascota = require('../models/Mascota');
 const Producto = require('../models/Producto');
 const { getCurrentDateGMT7 } = require('../helpers/timezone');
 const mongoose = require('mongoose');
-const { construirBandeja, quien, hoyTepic, diaDe, proximaDosisEfectiva, NOTA_AVISO_WHATSAPP, DIAS_REAVISO } = require('../helpers/recordatoriosBandeja');
+const { construirBandeja, quien, hoyTepic, diaDe, proximaDosisEfectiva, NOTA_AVISO_WHATSAPP, DIAS_REAVISO, PREFIJO_CADUCIDAD_ATENDIDA } = require('../helpers/recordatoriosBandeja');
 const { detallePago } = require('../helpers/recordatorioPago');
 const router = express.Router();
 
@@ -344,6 +344,49 @@ router.patch('/carnet/:carnetId/:aplicacionId/atender', async (req, res) => {
 // @desc    Registrar que se avisó al dueño. NO completa el recordatorio.
 router.patch('/carnet/:carnetId/:aplicacionId/notificar-dueno', async (req, res) => {
   await marcarAplicacion(req, res, 'duenoNotificado', 'Ya se había registrado el aviso al dueño', 'Aviso al dueño registrado');
+});
+
+// @route   POST /api/recordatorios/caducidad/atender
+// @desc    "Atender" el aviso de un producto caducado o por caducar, con nota de qué se hizo.
+//          Body: { productoId, dia: 'AAAA-MM-DD' (fecha de caducidad del aviso), nota (obligatoria) }
+//          Se guarda como recordatorio manual completado (sin campos nuevos); ese producto + fecha deja de avisar
+//          y queda en "Completados" con quién, cuándo y la nota. NO toca inventario.
+router.post('/caducidad/atender', async (req, res) => {
+  try {
+    const { productoId, dia, nota } = req.body || {};
+    if (!mongoose.isValidObjectId(productoId)) return res.status(400).json({ success: false, message: 'Producto inválido' });
+    if (typeof dia !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dia) || Number.isNaN(new Date(`${dia}T12:00:00Z`).getTime())) {
+      return res.status(400).json({ success: false, message: 'Fecha de caducidad inválida' });
+    }
+    const texto = typeof nota === 'string' ? nota.trim().slice(0, 300) : '';
+    if (!texto) return res.status(400).json({ success: false, message: 'Escribe una nota de qué se hizo' });
+    const producto = await Producto.findById(productoId).select('name').lean();
+    if (!producto) return res.status(404).json({ success: false, message: 'Producto no encontrado' });
+
+    const fecha = new Date(`${dia}T12:00:00Z`);
+    const ya = await Recordatorio.findOne({
+      type: 'inventario', relatedId: producto._id, title: { $regex: `^${PREFIJO_CADUCIDAD_ATENDIDA}` },
+      date: { $gte: new Date(`${dia}T00:00:00Z`), $lte: new Date(`${dia}T23:59:59.999Z`) }
+    }).select('_id').lean();
+    if (ya) return res.status(409).json({ success: false, message: 'Este aviso ya estaba atendido' });
+
+    const r = await Recordatorio.create({
+      title: `${PREFIJO_CADUCIDAD_ATENDIDA}${producto.name}`,
+      description: texto,
+      date: fecha,
+      type: 'inventario',
+      priority: 'media',
+      relatedId: producto._id,
+      status: 'completado',
+      completedAt: new Date(),
+      completadoPor: { usuario: req.user._id, nombre: req.user.name, motivo: 'manual' },
+      user: req.user._id
+    });
+    res.status(201).json({ success: true, data: r, message: 'Aviso de caducidad atendido' });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: 'Error al atender el aviso' });
+  }
 });
 
 // @route   POST /api/recordatorios/carnet/avisar-whatsapp

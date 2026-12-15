@@ -35,6 +35,13 @@ const ORDEN_ESTADO = { retrasado: 0, hoy: 1, pendiente: 2, completado: 3 };
 const NOTA_AVISO_WHATSAPP = 'Aviso al dueño por WhatsApp; vuelve a aparecer en 1 semana si no confirma';
 const DIAS_REAVISO = 7;
 
+// "Atender" un aviso de caducidad: se guarda como un recordatorio manual YA COMPLETADO (campos existentes):
+// type 'inventario', relatedId = producto, date = día de caducidad, description = la nota de qué se hizo.
+// El título empieza con este prefijo; así se reconoce sin agregar campos. Ese producto + fecha ya no avisa.
+const PREFIJO_CADUCIDAD_ATENDIDA = 'Caducidad atendida: ';
+const esCaducidadAtendida = (r) => r.type === 'inventario' && Boolean(r.relatedId) && typeof r.title === 'string' && r.title.startsWith(PREFIJO_CADUCIDAD_ATENDIDA);
+const claveCaducidad = (productoId, dia) => `${productoId}-${dia}`;
+
 const quien = (u) => ({ usuario: u._id, nombre: u.name });
 
 // Fecha vigente del recordatorio de próxima dosis: la del último reagendado o, si no hay, proximaDosis.
@@ -61,7 +68,8 @@ function deManual(r, ahora) {
     duenoNotificado: r.duenoNotificado?.fecha ? r.duenoNotificado : null,
     puedeNotificarDueno: r.type === 'vacuna',
     cuentaPorPagar: r.cuentaPorPagar || null,
-    creadoPor: r.user?.name || null
+    creadoPor: r.user?.name || null,
+    caducidadAtendida: esCaducidadAtendida(r) || undefined
   };
 }
 
@@ -211,8 +219,11 @@ async function construirBandeja({ vista = 'pendientes', ahora = new Date() } = {
   if (vista !== 'completados') {
     const { porCaducar } = require('./productosPorCaducar');
     const hoy = hoyTepic(ahora);
+    const atendidas = new Set((await Recordatorio.find({ type: 'inventario', relatedId: { $ne: null }, title: { $regex: `^${PREFIJO_CADUCIDAD_ATENDIDA}` } })
+      .select('relatedId date').lean()).map(r => claveCaducidad(r.relatedId, diaDe(r.date))));
     for (const { producto: p, fecha, piezas, lote } of await porCaducar(ahora)) {
       const dia = diaDe(fecha);
+      if (atendidas.has(claveCaducidad(p._id, dia))) continue; // ya se atendió (tiene nota de qué se hizo)
       const caducado = dia < hoy;
       const dd = dia.split('-').reverse().join('/');
       deCaducidad.push({
@@ -250,4 +261,4 @@ async function construirBandeja({ vista = 'pendientes', ahora = new Date() } = {
   return { items, conteo, hoy: hoyTepic(ahora), cuentasConRecordatorio };
 }
 
-module.exports = { construirBandeja, estadoPorFecha, hoyTepic, diaDe, quien, proximaDosisEfectiva, NOTA_AVISO_WHATSAPP, DIAS_REAVISO };
+module.exports = { construirBandeja, estadoPorFecha, hoyTepic, diaDe, quien, proximaDosisEfectiva, NOTA_AVISO_WHATSAPP, DIAS_REAVISO, PREFIJO_CADUCIDAD_ATENDIDA, claveCaducidad };

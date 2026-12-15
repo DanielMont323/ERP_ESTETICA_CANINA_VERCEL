@@ -10,6 +10,7 @@ import ConfirmModal from '../components/ConfirmModal';
 import DetallePagoModal from '../components/DetallePagoModal';
 import CompletarDosisModal from '../components/CompletarDosisModal';
 import RegistrarGastoModal from '../components/RegistrarGastoModal';
+import AtenderCaducidadModal from '../components/AtenderCaducidadModal';
 import { grupoAviso, mensajeAviso, enlaceWhatsapp, abrirWhatsapp, fechaCarnet } from '../helpers/avisoWhatsapp';
 import {
   Plus,
@@ -22,6 +23,7 @@ import {
   CalendarClock,
   Receipt,
   DollarSign,
+  ClipboardCheck,
   MessageCircle,
   CalendarCheck
 } from 'lucide-react';
@@ -68,7 +70,7 @@ const textoCompletado = (c) => {
   return `Completado${c.fecha ? ` el ${fechaHora(c.fecha)}` : ''}${c.nombre ? ` por ${c.nombre}` : ''}`;
 };
 
-const Bandeja = ({ items, ocultos = 0, todos = [], onAvisar, onConfirmar, conteo, vista, setVista, filtroTipo, setFiltroTipo, hoy, onCompletar, onNotificar, onReagendar, onEditar, onVerPago, onEliminar, onRegistrarGasto, ocupado }) => (
+const Bandeja = ({ items, ocultos = 0, onAtenderCaducidad, todos = [], onAvisar, onConfirmar, conteo, vista, setVista, filtroTipo, setFiltroTipo, hoy, onCompletar, onNotificar, onReagendar, onEditar, onVerPago, onEliminar, onRegistrarGasto, ocupado }) => (
   <div className="space-y-4">
     <div className="flex flex-col md:flex-row md:items-center gap-3">
       <div className="inline-flex rounded-lg border border-gray-200 dark:border-dark-border overflow-hidden" role="tablist" aria-label="Ver recordatorios">
@@ -119,7 +121,7 @@ const Bandeja = ({ items, ocultos = 0, todos = [], onAvisar, onConfirmar, conteo
             <div
               key={item.id}
               className={`card ${e.borde} ${manual ? 'cursor-pointer' : ''}`}
-              onDoubleClick={manual ? alDobleClic(() => (item.tipo === 'pago' ? onVerPago(item) : onEditar(item.original))) : undefined}
+              onDoubleClick={manual && !item.caducidadAtendida ? alDobleClic(() => (item.tipo === 'pago' ? onVerPago(item) : onEditar(item.original))) : undefined}
               title={manual ? (item.tipo === 'pago' ? 'Doble clic para ver la compra y la cuenta por pagar' : TITULO_DOBLE_CLIC) : undefined}
               data-estado={estado}
             >
@@ -161,7 +163,7 @@ const Bandeja = ({ items, ocultos = 0, todos = [], onAvisar, onConfirmar, conteo
                     Dueño notificado el {fechaHora(item.duenoNotificado.fecha)}{item.duenoNotificado.nombre ? ` por ${item.duenoNotificado.nombre}` : ''}
                   </p>
                 )}
-                {!pendiente && <p className="text-xs text-gray-500 dark:text-dark-textSecondary">{textoCompletado(item.completado)}</p>}
+                {!pendiente && <p className="text-xs text-gray-500 dark:text-dark-textSecondary">{item.caducidadAtendida ? textoCompletado(item.completado).replace(/^Completado/, 'Atendido') : textoCompletado(item.completado)}</p>}
 
                 {junto.length > 0 && (
                   <p className="text-xs text-gray-500 dark:text-dark-textSecondary">Se avisa en el mismo mensaje junto con: {junto.map(g => g.titulo).join(', ')}</p>
@@ -174,7 +176,12 @@ const Bandeja = ({ items, ocultos = 0, todos = [], onAvisar, onConfirmar, conteo
                       <DollarSign className="h-4 w-4" /> Registrar pago
                     </button>
                   )}
-                  {/* Caducidad: solo aviso; se quita al vender o dar de baja las piezas */}
+                  {/* Caducidad: se quita sola al vender o dar de baja las piezas, o con "Atender" y una nota de qué se hizo */}
+                  {pendiente && item.origen === 'caducidad' && (
+                    <button onClick={() => onAtenderCaducidad(item)} className="btn btn-sm btn-success inline-flex items-center gap-1" title="Escribir qué se hizo con el producto y quitar el aviso">
+                      <ClipboardCheck className="h-4 w-4" /> Atender
+                    </button>
+                  )}
                   {pendiente && !['puntos', 'gasto', 'caducidad'].includes(item.origen) && (
                     <button onClick={() => onCompletar(item)} disabled={ocupado === item.id} className="btn btn-sm btn-success inline-flex items-center gap-1">
                       <CheckCircle className="h-4 w-4" /> Completar
@@ -212,9 +219,11 @@ const Bandeja = ({ items, ocultos = 0, todos = [], onAvisar, onConfirmar, conteo
                           <Receipt className="h-4 w-4" />
                         </button>
                       )}
-                      <button onClick={() => onEditar(item.original)} className="text-brand-burgundy hover:text-primary-900" title="Editar" aria-label="Editar">
-                        <Edit className="h-4 w-4" />
-                      </button>
+                      {!item.caducidadAtendida && (
+                        <button onClick={() => onEditar(item.original)} className="text-brand-burgundy hover:text-primary-900" title="Editar" aria-label="Editar">
+                          <Edit className="h-4 w-4" />
+                        </button>
+                      )}
                       <button onClick={() => onEliminar(item.recordatorioId)} className="text-danger-600 hover:text-danger-900" title="Eliminar" aria-label="Eliminar">
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -238,6 +247,7 @@ const Reminders = () => {
   const [detallePago, setDetallePago] = useState(null);
   const [completarDosis, setCompletarDosis] = useState(null);
   const [registrarGasto, setRegistrarGasto] = useState(null);
+  const [atenderCaducidad, setAtenderCaducidad] = useState(null);
   const [hoy, setHoy] = useState(hoyTepicISO());
   const [automaticReminders, setAutomaticReminders] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -337,8 +347,8 @@ const Reminders = () => {
       || (filtroTipo === 'vacunas' && (i.tipo === 'vacuna' || i.tipo === 'desparasitante'))
       || (filtroTipo === 'puntos' && i.tipo === 'puntos')
       || (filtroTipo === 'gastos' && i.tipo === 'gasto')
-      || (filtroTipo === 'caducidad' && i.tipo === 'caducidad')
-      || (filtroTipo === 'otros' && !['pago', 'vacuna', 'desparasitante', 'puntos', 'gasto', 'caducidad'].includes(i.tipo))
+      || (filtroTipo === 'caducidad' && (i.tipo === 'caducidad' || i.caducidadAtendida))
+      || (filtroTipo === 'otros' && !i.caducidadAtendida && !['pago', 'vacuna', 'desparasitante', 'puntos', 'gasto', 'caducidad'].includes(i.tipo))
       || (filtroTipo === 'notificados' && notificado(i)))
     .filter(i => !texto || i.titulo?.toLowerCase().includes(texto) || i.descripcion?.toLowerCase().includes(texto))
     .map(i => (i.origen === 'manual' ? { ...i, original: aFormulario(i) } : i));
@@ -533,7 +543,11 @@ const Reminders = () => {
       )}
 
       {/* Manual Reminders */}
-      {!showAutomatic && <Bandeja items={bandejaVisible} ocultos={ocultos} conteo={conteoVista} vista={vista} setVista={setVista} filtroTipo={filtroTipo} setFiltroTipo={setFiltroTipo} hoy={hoy} todos={bandeja.items} onAvisar={avisarWhatsapp} onConfirmar={(grupo) => setCompletarDosis({ ...grupo[0], grupo, pasoInicial: 'reagendar', confirmarCita: true })} onCompletar={completar} onNotificar={notificar} onReagendar={(item) => setCompletarDosis({ ...item, pasoInicial: 'reagendar' })} onEditar={handleEditReminder} onVerPago={setDetallePago} onEliminar={handleDeleteReminder} onRegistrarGasto={setRegistrarGasto} ocupado={ocupado} />}
+      {!showAutomatic && <Bandeja items={bandejaVisible} ocultos={ocultos} conteo={conteoVista} vista={vista} setVista={setVista} filtroTipo={filtroTipo} setFiltroTipo={setFiltroTipo} hoy={hoy} todos={bandeja.items} onAvisar={avisarWhatsapp} onConfirmar={(grupo) => setCompletarDosis({ ...grupo[0], grupo, pasoInicial: 'reagendar', confirmarCita: true })} onCompletar={completar} onNotificar={notificar} onReagendar={(item) => setCompletarDosis({ ...item, pasoInicial: 'reagendar' })} onEditar={handleEditReminder} onVerPago={setDetallePago} onEliminar={handleDeleteReminder} onRegistrarGasto={setRegistrarGasto} onAtenderCaducidad={setAtenderCaducidad} ocupado={ocupado} />}
+
+      {atenderCaducidad && (
+        <AtenderCaducidadModal item={atenderCaducidad} onClose={() => setAtenderCaducidad(null)} onListo={() => { setAtenderCaducidad(null); refrescar(); }} />
+      )}
 
       {registrarGasto && (
         <RegistrarGastoModal item={registrarGasto} onClose={() => setRegistrarGasto(null)} onGuardado={() => { setRegistrarGasto(null); refrescar(); }} />
