@@ -1,4 +1,4 @@
-// "Notificar cliente" de los recordatorios del carnet: arma el mensaje de WhatsApp para el dueño.
+// "Notificar cliente" de los recordatorios del carnet: arma el mensaje y abre la app de WhatsApp del dueño.
 // La fecha del mensaje es la PRÓXIMA DOSIS del carnet (fechaOriginal), no la del último reagendado.
 // Fechas: convención del sistema "hora de Tepic guardada como UTC" → se leen las partes UTC.
 
@@ -48,7 +48,19 @@ export const telefonoWhatsapp = (tel) => {
   return null;
 };
 
+// Enlace que abre directo la APP de WhatsApp (celular o WhatsApp de escritorio), sin pasar por el navegador.
 export const enlaceWhatsapp = (telefono, mensaje) => {
   const tel = telefonoWhatsapp(telefono);
-  return tel ? `https://wa.me/${tel}?text=${encodeURIComponent(mensaje)}` : null;
+  return tel ? `whatsapp://send?phone=${tel}&text=${encodeURIComponent(mensaje)}` : null;
+};
+
+// Se abre en la MISMA pestaña (como un enlace normal): el navegador se lo pasa a la app y la página del ERP
+// se queda donde está, sin pestañas nuevas ni páginas en blanco.
+export const abrirWhatsapp = (url) => {
+  const a = document.createElement('a');
+  a.href = url;
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
 };

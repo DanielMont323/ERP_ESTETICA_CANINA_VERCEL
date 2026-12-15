@@ -10,7 +10,7 @@ import ConfirmModal from '../components/ConfirmModal';
 import DetallePagoModal from '../components/DetallePagoModal';
 import CompletarDosisModal from '../components/CompletarDosisModal';
 import RegistrarGastoModal from '../components/RegistrarGastoModal';
-import { grupoAviso, mensajeAviso, enlaceWhatsapp, fechaCarnet } from '../helpers/avisoWhatsapp';
+import { grupoAviso, mensajeAviso, enlaceWhatsapp, abrirWhatsapp, fechaCarnet } from '../helpers/avisoWhatsapp';
 import {
   Plus,
   Calendar,
@@ -185,7 +185,7 @@ const Bandeja = ({ items, ocultos = 0, todos = [], onAvisar, onConfirmar, conteo
                       onClick={() => onAvisar(grupo)}
                       disabled={ocupado === item.id || !enlaceWhatsapp(item.dueno?.telefono, '')}
                       className="btn btn-sm btn-success inline-flex items-center gap-1"
-                      title={enlaceWhatsapp(item.dueno?.telefono, '') ? 'Abre WhatsApp con el mensaje para el dueño. El recordatorio vuelve a aparecer en 1 semana si no confirma.' : 'El dueño no tiene un teléfono válido registrado'}
+                      title={enlaceWhatsapp(item.dueno?.telefono, '') ? 'Abre la app de WhatsApp con el mensaje para el dueño. El recordatorio vuelve a aparecer en 1 semana si no confirma.' : 'El dueño no tiene un teléfono válido registrado'}
                     >
                       <MessageCircle className="h-4 w-4" /> Notificar cliente
                     </button>
@@ -316,7 +316,7 @@ const Reminders = () => {
     const item = grupo[0];
     const url = enlaceWhatsapp(item.dueno?.telefono, mensajeAviso(grupo));
     if (!url) { toast.error('El dueño no tiene un teléfono válido registrado'); return; }
-    window.open(url, '_blank', 'noopener'); // se abre en el clic para que el navegador no lo bloquee
+    abrirWhatsapp(url); // abre la app de WhatsApp desde la misma pestaña (en el clic, para que el navegador lo permita)
     setOcupado(item.id);
     try {
       const r = await remindersAPI.avisarWhatsapp(grupo.map(g => ({ carnetId: g.carnetId, aplicacionId: g.aplicacionId })));
