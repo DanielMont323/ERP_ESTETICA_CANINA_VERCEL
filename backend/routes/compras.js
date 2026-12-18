@@ -553,7 +553,7 @@ router.post('/', authenticateToken, async (req, res) => {
           console.log(`Cuenta por pagar ya existe para compra ${compra[0]._id}, no se crea duplicado`);
         } else {
           // Calcular el saldo inicial basado en el importe exigible (con descuento si aplica)
-          const saldoInicial = compra[0].totalDiscount > 0 ? compra[0].total : compra[0].baseTotal;
+          const saldoInicial = compra[0].total || compra[0].baseTotal; // con IVA (y con descuento si lo hay); antes sin descuento se tomaba la base sin IVA
           
           const [cuentaNueva] = await CuentaPorPagar.create([{
             proveedor,
@@ -973,7 +973,7 @@ router.put('/:id', authenticateToken, requireAdmin, async (req, res) => {
             }
 
             const totalConIVA = compra.total || compra.baseTotal;
-            const saldoInicial = compra.totalDiscount > 0 ? compra.total : compra.baseTotal;
+            const saldoInicial = compra.total || compra.baseTotal; // con IVA (y con descuento si lo hay)
 
             await CuentaPorPagar.create([{
               proveedor: compra.proveedor,
@@ -1009,7 +1009,7 @@ router.put('/:id', authenticateToken, requireAdmin, async (req, res) => {
             }
           } else if (type === 'credito' && cuentaPorPagar) {
             const totalConIVA = compra.total || compra.baseTotal;
-            const saldoInicial = compra.totalDiscount > 0 ? compra.total : compra.baseTotal;
+            const saldoInicial = compra.total || compra.baseTotal; // con IVA (y con descuento si lo hay)
 
             cuentaPorPagar.proveedor = compra.proveedor;
             cuentaPorPagar.subtotal = compra.baseTotal;
@@ -1305,7 +1305,7 @@ router.put('/:id', authenticateToken, requireAdmin, async (req, res) => {
           }
 
           const totalConIVA = compra.total || compra.baseTotal;
-          const saldoInicial = compra.totalDiscount > 0 ? compra.total : compra.baseTotal;
+          const saldoInicial = compra.total || compra.baseTotal; // con IVA (y con descuento si lo hay)
 
           await CuentaPorPagar.create([{
             proveedor: compra.proveedor,
@@ -1341,7 +1341,7 @@ router.put('/:id', authenticateToken, requireAdmin, async (req, res) => {
           }
         } else if (type === 'credito' && cuentaPorPagar) {
           const totalConIVA = compra.total || compra.baseTotal;
-          const saldoInicial = compra.totalDiscount > 0 ? compra.total : compra.baseTotal;
+          const saldoInicial = compra.total || compra.baseTotal; // con IVA (y con descuento si lo hay)
 
           cuentaPorPagar.proveedor = compra.proveedor;
           cuentaPorPagar.subtotal = compra.baseTotal;

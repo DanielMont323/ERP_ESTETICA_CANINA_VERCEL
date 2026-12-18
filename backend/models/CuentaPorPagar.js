@@ -167,29 +167,46 @@ cuentaPorPagarSchema.methods.checkDueDate = function() {
   return Promise.resolve(this);
 };
 
+// El descuento por pronto pago vale todo el día límite (hora de Tepic).
+// discountDeadline se guarda como fecha de calendario (mediodía UTC); antes se comparaba
+// contra esa hora exacta y el descuento se perdía a las 5 am del último día.
+const finDiaLimiteTepic = (fecha) => {
+  const d = new Date(fecha);
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1) + 7 * 3600000 - 1);
+};
+
+cuentaPorPagarSchema.methods.descuentoVigente = function(fecha = new Date()) {
+  return !!(this.discountDeadline &&
+    fecha <= finDiaLimiteTepic(this.discountDeadline) &&
+    this.descuentoDisponible > 0 &&
+    !this.descuentoAplicado);
+};
+
+// Lo que se le debe al proveedor en total: base + IVA (antes se tomaba solo la base sin IVA,
+// y en cuentas con IVA no dejaba pagar el total). Con descuento vigente se le resta.
+cuentaPorPagarSchema.methods.importeExigible = function(fecha = new Date()) {
+  const base = this.montoBase || this.monto || 0;
+  const iva = this.hasIVA ? (this.ivaAmount || 0) : 0;
+  const total = base + iva;
+  // El descuento cuenta si sigue vigente o si ya se aplicó en un pago dentro del plazo
+  const conDescuento = this.descuentoVigente(fecha) || (this.descuentoAplicado && this.descuentoDisponible > 0);
+  return conDescuento ? total - this.descuentoDisponible : total;
+};
+
+// Saldo que se puede pagar hoy (importe exigible menos lo ya pagado)
+cuentaPorPagarSchema.methods.saldoExigible = function(fecha = new Date()) {
+  if (this.status === 'pagado' || this.status === 'cancelada') return 0;
+  const pagosAnteriores = (this.payments || []).reduce((sum, pago) => sum + (pago.amount || 0), 0);
+  return Math.max(0, this.importeExigible(fecha) - pagosAnteriores);
+};
+
 // Registrar pago
 cuentaPorPagarSchema.methods.addPayment = function(amount, paymentMethod, user, notes) {
   const currentDate = new Date();
-  
-  // Calcular el importe exigible (monto que realmente se debe pagar)
-  let importeExigible = this.montoBase;
-  let discountAvailable = false;
-  
-  // Verificar si el descuento está disponible
-  if (this.discountDeadline && 
-      currentDate <= this.discountDeadline && 
-      this.descuentoDisponible > 0 && 
-      !this.descuentoAplicado) {
-    discountAvailable = true;
-    importeExigible = this.montoBase - this.descuentoDisponible;
-  }
-  
-  // Calcular pagos anteriores
-  const pagosAnteriores = this.payments.reduce((sum, pago) => sum + (pago.amount || 0), 0);
-  
-  // Calcular saldo actual basado en el importe exigible
-  let saldoActual = importeExigible - pagosAnteriores;
-  if (saldoActual < 0) saldoActual = 0;
+  const discountAvailable = this.descuentoVigente(currentDate);
+
+  // Saldo actual basado en el importe exigible (con IVA, y con descuento si sigue vigente)
+  let saldoActual = this.saldoExigible(currentDate);
   
   // Validar que el pago no exceda el saldo
   // En centavos: el saldo puede traer fracciones (ej. 0.0086 por costos con IVA incluido)
@@ -213,7 +230,7 @@ cuentaPorPagarSchema.methods.addPayment = function(amount, paymentMethod, user, 
   
   // Actualizar monto total si se aplicó descuento
   if (this.descuentoAplicado) {
-    this.monto = this.montoBase - this.descuentoDisponible;
+    this.monto = this.importeExigible(currentDate);
   }
   
   // Registrar el pago
@@ -245,14 +262,15 @@ cuentaPorPagarSchema.methods.checkDiscountAvailability = function() {
   }
 
   const currentDate = new Date();
-  const available = currentDate <= this.discountDeadline;
-  const daysRemaining = Math.ceil((this.discountDeadline - currentDate) / (1000 * 60 * 60 * 24));
+  const finDia = finDiaLimiteTepic(this.discountDeadline);
+  const available = currentDate <= finDia;
+  const daysRemaining = Math.ceil((finDia - currentDate) / (1000 * 60 * 60 * 24)) - 1;
 
   return {
     available,
     daysRemaining: Math.max(0, daysRemaining),
     discountAmount: this.descuentoDisponible,
-    finalAmount: this.montoBase - this.descuentoDisponible
+    finalAmount: this.importeExigible(currentDate)
   };
 };
 

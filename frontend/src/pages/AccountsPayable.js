@@ -128,6 +128,9 @@ const AccountsPayable = () => {
     if (!discountInfo || !discountInfo.available) {
       return { status: 'unavailable', color: 'gray', text: discountInfo?.reason || 'Sin descuento' };
     }
+    if (discountInfo.daysRemaining === 0) {
+      return { status: 'available', color: 'green', text: 'Último día' };
+    }
     if (discountInfo.daysRemaining > 0) {
       return { 
         status: 'available', 
@@ -142,12 +145,11 @@ const AccountsPayable = () => {
     setSelectedAccount(account);
     
     // Calcular importe exigible (con descuento si aplica)
-    const importeExigible = account.discountInfo?.available && account.descuentoDisponible > 0 
-      ? (account.montoBase - account.descuentoDisponible) 
-      : (account.montoBase || account.monto);
+    // El servidor manda lo que se debe hoy (con IVA y con descuento si sigue vigente)
+    const porPagar = account.saldoExigible ?? account.saldo;
     
     setPaymentData({
-      amount: account.saldo || importeExigible,
+      amount: Math.round((porPagar || 0) * 100) / 100,
       paymentMethod: 'efectivo',
       notes: ''
     });
@@ -227,7 +229,7 @@ const AccountsPayable = () => {
     const selected = accounts.filter(a => selectedAccounts.includes(a._id));
     const subtotal = selected.reduce((sum, a) => sum + (a.subtotal || a.montoBase || a.monto), 0);
     const iva = selected.reduce((sum, a) => sum + (a.ivaAmount || 0), 0);
-    const total = selected.reduce((sum, a) => sum + a.saldo, 0);
+    const total = selected.reduce((sum, a) => sum + (a.saldoExigible ?? a.saldo), 0);
     return { count: selected.length, subtotal, iva, total };
   };
 
@@ -402,7 +404,7 @@ const AccountsPayable = () => {
                     <td className="py-4 font-semibold">
                       {formatCurrency(account.monto)}
                     </td>
-                    <td className="py-4">{formatCurrency(account.saldo)}</td>
+                    <td className="py-4">{formatCurrency(account.saldoExigible ?? account.saldo)}</td>
                     <td className="py-4">
                       {account.discountDeadline ? (
                         <div>
@@ -528,7 +530,7 @@ const AccountsPayable = () => {
                 </div>
                 <div className="flex justify-between">
                   <span className="text-gray-600 dark:text-dark-textSecondary">Saldo Pendiente:</span>
-                  <span className="font-semibold text-brand-burgundy">{formatCurrency(account.saldo)}</span>
+                  <span className="font-semibold text-brand-burgundy">{formatCurrency(account.saldoExigible ?? account.saldo)}</span>
                 </div>
                 
                 {account.discountDeadline && (
@@ -642,7 +644,7 @@ const AccountsPayable = () => {
                   </div>
                   <div className="flex justify-between border-t border-gray-300 pt-2">
                     <span className="font-semibold">Total Original:</span>
-                    <span className="font-semibold">{formatCurrency(selectedAccount.montoBase || selectedAccount.monto)}</span>
+                    <span className="font-semibold">{formatCurrency((selectedAccount.montoBase || selectedAccount.monto) + (selectedAccount.hasIVA ? (selectedAccount.ivaAmount || 0) : 0))}</span>
                   </div>
                   {selectedAccount.discountInfo?.available && selectedAccount.descuentoDisponible > 0 && (
                     <div className="flex justify-between text-green-600">
@@ -653,14 +655,12 @@ const AccountsPayable = () => {
                   <div className="flex justify-between border-t border-gray-300 pt-2">
                     <span className="font-semibold text-lg">Importe a Pagar:</span>
                     <span className="font-semibold text-lg text-brand-burgundy">
-                      {formatCurrency(selectedAccount.discountInfo?.available && selectedAccount.descuentoDisponible > 0 
-                        ? (selectedAccount.montoBase - selectedAccount.descuentoDisponible) 
-                        : (selectedAccount.montoBase || selectedAccount.monto))}
+                      {formatCurrency(selectedAccount.importeExigible ?? selectedAccount.monto)}
                     </span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-gray-600 dark:text-dark-textSecondary">Saldo Pendiente:</span>
-                    <span className="font-semibold text-brand-burgundy">{formatCurrency(selectedAccount.saldo)}</span>
+                    <span className="font-semibold text-brand-burgundy">{formatCurrency(selectedAccount.saldoExigible ?? selectedAccount.saldo)}</span>
                   </div>
                 </div>
               </div>
@@ -672,9 +672,7 @@ const AccountsPayable = () => {
                   type="number"
                   step="0.01"
                   min="0.01"
-                  max={selectedAccount.discountInfo?.available && selectedAccount.descuentoDisponible > 0 
-                    ? (selectedAccount.montoBase - selectedAccount.descuentoDisponible) 
-                    : (selectedAccount.montoBase || selectedAccount.monto)}
+                  max={Math.round(((selectedAccount.saldoExigible ?? selectedAccount.saldo) || 0) * 100) / 100}
                   value={paymentData.amount}
                   onChange={(e) => setPaymentData({ ...paymentData, amount: e.target.value })}
                   className="form-input text-lg"

@@ -11,14 +11,14 @@ beforeEach(async () => {
 });
 afterAll(h.close);
 
-// Igual que la cuenta real de Vet Shop: montoBase 251.5086…, ya se pagaron 251.50 y queda 0.0086 (se ve $0.01)
+// Cuenta con costos con IVA incluido: total 291.75 (base 251.5086… + IVA), ya se pagaron 291.7414 y queda 0.0086 (se ve $0.01)
 async function cuentaConFraccion() {
   return CuentaPorPagar.create({
     proveedor: base.proveedor._id, compra: new mongoose.Types.ObjectId(),
     hasIVA: true, subtotal: 251.5086206896552, ivaAmount: 40.24137931034483,
     monto: 291.75000000000006, montoBase: 251.5086206896552,
     saldo: 0.008620689655202796, dueDate: new Date('2026-12-04T12:00:00Z'), status: 'pendiente',
-    payments: [{ amount: 251.5, paymentMethod: 'efectivo', user: admin.user?._id || new mongoose.Types.ObjectId() }]
+    payments: [{ amount: 291.7414, paymentMethod: 'efectivo', user: admin.user?._id || new mongoose.Types.ObjectId() }]
   });
 }
 const pagar = (id, amount) => h.request(h.app).patch(`/api/cuentas-por-pagar/${id}/pagar`).set(h.auth(admin.token))
@@ -31,7 +31,7 @@ test('pagar $0.01 de un saldo de $0.0086 (se ve $0.01) liquida la cuenta', async
   const d = await CuentaPorPagar.findById(c._id).lean();
   expect(d.status).toBe('pagado');
   expect(d.saldo).toBe(0);
-  expect(d.payments.map(p => p.amount)).toEqual([251.5, 0.01]);
+  expect(d.payments.map(p => p.amount)).toEqual([291.7414, 0.01]);
 });
 
 test('sigue rechazando pagos mayores al saldo en centavos', async () => {
@@ -46,4 +46,45 @@ test('rechaza montos en cero o negativos', async () => {
   const c = await cuentaConFraccion();
   expect((await pagar(c._id, 0)).status).toBe(400);
   expect((await pagar(c._id, -5)).status).toBe(400);
+});
+
+// Cuenta con IVA como la de Invett (compra 243922): base 766.57 + IVA 122.65, pronto pago 5% (38.33) hasta el 17/dic
+async function cuentaConIVA(deadline) {
+  return CuentaPorPagar.create({
+    proveedor: base.proveedor._id, compra: new mongoose.Types.ObjectId(),
+    hasIVA: true, ivaRate: 0.16, subtotal: 766.57, ivaAmount: 122.65, monto: 850.8927, montoBase: 766.57,
+    descuentoDisponible: 38.3285, discountDeadline: deadline, saldo: 850.8927,
+    dueDate: deadline, status: 'pendiente'
+  });
+}
+const calendario = (dias) => { const d = new Date(Date.now() - 7 * 3600000); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + dias, 12)); };
+
+test('cuenta con IVA: con pronto pago vigente se paga el total con IVA menos el descuento', async () => {
+  const c = await cuentaConIVA(calendario(0)); // vence hoy: el descuento vale todo el día
+  const r = await pagar(c._id, 850.89);
+  expect(r.status).toBe(200);
+  const d = await CuentaPorPagar.findById(c._id).lean();
+  expect(d.status).toBe('pagado');
+  expect(d.saldo).toBe(0);
+  expect(Math.round(d.monto * 100) / 100).toBe(850.89); // total con IVA menos descuento (antes quedaba 728.24)
+  const lista = await h.request(h.app).get('/api/cuentas-por-pagar').set(h.auth(admin.token));
+  const x = lista.body.data.find(a => String(a._id) === String(c._id));
+  expect(x.saldoExigible).toBe(0);
+});
+
+test('cuenta con IVA: sin descuento vigente se debe base + IVA y no deja pagar de más', async () => {
+  const c = await cuentaConIVA(calendario(-1)); // el descuento venció ayer
+  expect((await pagar(c._id, 889.23)).status).toBe(400);
+  const r = await pagar(c._id, 889.22);
+  expect(r.status).toBe(200);
+  expect((await CuentaPorPagar.findById(c._id).lean()).status).toBe('pagado');
+});
+
+test('la lista manda lo que se debe hoy (importeExigible y saldoExigible con IVA)', async () => {
+  const c = await cuentaConIVA(calendario(0));
+  const r = await h.request(h.app).get('/api/cuentas-por-pagar').set(h.auth(admin.token));
+  const x = r.body.data.find(a => String(a._id) === String(c._id));
+  expect(x.importeExigible).toBe(850.89);
+  expect(x.saldoExigible).toBe(850.89);
+  expect(x.discountInfo.available).toBe(true);
 });

@@ -58,7 +58,9 @@ router.get('/', authenticateToken, async (req, res) => {
     // Agregar información de descuento a cada cuenta
     const cuentasWithDiscountInfo = cuentas.map(cuenta => ({
       ...cuenta.toObject(),
-      discountInfo: cuenta.checkDiscountAvailability()
+      discountInfo: cuenta.checkDiscountAvailability(),
+      importeExigible: Math.round(cuenta.importeExigible() * 100) / 100,
+      saldoExigible: Math.round(cuenta.saldoExigible() * 100) / 100
     }));
 
     res.json({
@@ -205,43 +207,15 @@ router.post('/pagar-masivo', authenticateToken, async (req, res) => {
       subtotalTotal += cuenta.subtotal || cuenta.montoBase || cuenta.monto;
       ivaTotal += cuenta.ivaAmount || 0;
       
-      // Calcular importe exigible para cada cuenta (con descuento si aplica)
-      const currentDate = new Date();
-      let importeExigible = cuenta.montoBase || cuenta.monto;
-      if (cuenta.discountDeadline && 
-          currentDate <= cuenta.discountDeadline && 
-          cuenta.descuentoDisponible > 0 && 
-          !cuenta.descuentoAplicado) {
-        importeExigible = cuenta.montoBase - cuenta.descuentoDisponible;
-      }
-      
-      // Calcular pagos anteriores
-      const pagosAnteriores = cuenta.payments.reduce((sum, pago) => sum + (pago.amount || 0), 0);
-      
-      // Usar el saldo actual basado en el importe exigible
-      const saldoActual = importeExigible - pagosAnteriores;
-      totalAPagar += Math.max(0, saldoActual);
+      // Saldo exigible de cada cuenta (con IVA y con descuento si aplica)
+      totalAPagar += cuenta.saldoExigible();
     }
     
     // Procesar pagos
     const resultados = [];
     for (const cuenta of cuentas) {
-      // Calcular importe exigible para esta cuenta
-      const currentDate = new Date();
-      let importeExigible = cuenta.montoBase || cuenta.monto;
-      if (cuenta.discountDeadline && 
-          currentDate <= cuenta.discountDeadline && 
-          cuenta.descuentoDisponible > 0 && 
-          !cuenta.descuentoAplicado) {
-        importeExigible = cuenta.montoBase - cuenta.descuentoDisponible;
-      }
-      
-      // Calcular pagos anteriores
-      const pagosAnteriores = cuenta.payments.reduce((sum, pago) => sum + (pago.amount || 0), 0);
-      
-      // Calcular saldo actual
-      const saldoActual = importeExigible - pagosAnteriores;
-      const montoAPagar = Math.max(0, saldoActual);
+      // Saldo exigible de esta cuenta (con IVA y con descuento si aplica)
+      const montoAPagar = cuenta.saldoExigible();
       
       // Registrar pago
       await cuenta.addPayment(montoAPagar, paymentMethod, user, notes);
@@ -404,7 +378,9 @@ router.get('/:id', authenticateToken, async (req, res) => {
       success: true,
       data: {
         ...cuenta.toObject(),
-        discountInfo
+        discountInfo,
+        importeExigible: Math.round(cuenta.importeExigible() * 100) / 100,
+        saldoExigible: Math.round(cuenta.saldoExigible() * 100) / 100
       }
     });
   } catch (error) {
@@ -443,7 +419,8 @@ router.patch('/:id/pagar', authenticateToken, async (req, res) => {
     if (!(Number(amount) > 0)) {
       return res.status(400).json({ success: false, message: 'El monto debe ser mayor a 0' });
     }
-    if (Math.round(Number(amount) * 100) > Math.round((cuenta.saldo || 0) * 100)) {
+    // Tope: lo que se debe hoy (con IVA y con descuento por pronto pago si sigue vigente)
+    if (Math.round(Number(amount) * 100) > Math.round(cuenta.saldoExigible() * 100)) {
       return res.status(400).json({
         success: false,
         message: 'El monto excede el saldo pendiente'
