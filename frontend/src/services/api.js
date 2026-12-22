@@ -105,6 +105,8 @@ export const productsAPI = {
   updateStock: (id, data) => api.patch(`/productos/${id}/stock`, data),
   getLowStock: () => api.get('/productos/low-stock'),
   search: (query, includeInactive) => api.get('/productos/search', { params: { q: query, includeInactive } }),
+  // Por nombre o por parte del SKU, con filtro opcional de proveedor
+  searchFlexible: (query, supplier) => api.get('/productos/search', { params: { q: query || undefined, supplier: supplier || undefined, flexible: true } }),
   restore: (id) => api.patch(`/productos/${id}/restore`),
   getArchived: () => api.get('/productos/archived'),
   getExpiring: (days) => api.get('/productos/expiring', { params: { days } }),

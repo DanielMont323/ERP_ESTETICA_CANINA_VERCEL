@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import toast from 'react-hot-toast';
 import { useSearchParams } from 'react-router-dom';
-import { inventoryAPI, productsAPI } from '../services/api';
+import { inventoryAPI, productsAPI, suppliersAPI } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 import Autocomplete from '../components/Autocomplete';
 import { ClipboardCheck, Edit, Trash2 } from 'lucide-react';
@@ -21,6 +21,9 @@ const NOMBRES_MOTIVO = {
   conteo_fisico: 'Conteo físico', merma: 'Merma o daño', uso_interno: 'Uso interno',
   regalo: 'Regalo o promoción', devolucion_cliente: 'Devolución de cliente', otro: 'Otro'
 };
+
+// Fuera del componente para que el buscador no borre lo escrito cuando la página se actualiza
+const textoProducto = item => `${item.name} (${item.sku || 'Sin SKU'})`;
 
 const formatCurrency = n => new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(n || 0);
 const formatFecha = d => {
@@ -45,6 +48,8 @@ const InventoryAdjustments = () => {
   const [cargandoHistorial, setCargandoHistorial] = useState(true);
   const [editando, setEditando] = useState(null); // ajuste del historial que se está corrigiendo
   const [porAnular, setPorAnular] = useState(null);
+  const [proveedores, setProveedores] = useState([]);
+  const [proveedor, setProveedor] = useState(''); // '' = todos los proveedores
 
   const cargarHistorial = useCallback(async () => {
     try {
@@ -59,9 +64,20 @@ const InventoryAdjustments = () => {
 
   useEffect(() => { if (user?.role === 'admin') cargarHistorial(); }, [user, cargarHistorial]);
 
-  const buscarProductos = async q => {
-    try { return (await productsAPI.search(q)).data.data; } catch { return []; }
-  };
+  useEffect(() => {
+    if (user?.role !== 'admin') return;
+    suppliersAPI.getAll({ limit: 1000 })
+      .then(r => setProveedores([...r.data.data].sort((a, b) => (a.name || '').localeCompare(b.name || '', 'es'))))
+      .catch(() => toast.error('No se pudieron cargar los proveedores'));
+  }, [user?.role]);
+
+  const buscarProductos = async q => (await productsAPI.searchFlexible(q, proveedor)).data.data;
+
+  const productoNoEncontrado = (texto, error) => toast.error(
+    error ? 'No se pudo buscar el producto. Revisa la conexión e intenta de nuevo'
+      : proveedor ? `No hay ningún producto "${texto}" de ese proveedor. Prueba con "Todos los proveedores"`
+        : `No hay ningún producto con "${texto}"`
+  );
 
   const seleccionarProducto = async id => {
     if (!id) { setProducto(null); return; }
@@ -193,15 +209,33 @@ const InventoryAdjustments = () => {
           )}
           <div>
             <label className="form-label">1. Producto</label>
-            <Autocomplete
-              placeholder="Buscar producto por nombre o SKU..."
-              fetchOptions={buscarProductos}
-              displayValue={item => `${item.name} (${item.sku || 'Sin SKU'})`}
-              getOptionValue={item => item._id}
-              value={producto}
-              onChange={seleccionarProducto}
-              minLength={1}
-            />
+            <div className="flex flex-col sm:flex-row gap-2">
+              <select
+                value={proveedor}
+                onChange={e => setProveedor(e.target.value)}
+                className={`form-input sm:w-56 ${proveedor ? 'ring-1 ring-brand-burgundy' : ''}`}
+                aria-label="Filtrar por proveedor"
+                title="Productos de ese proveedor: su proveedor principal, su catálogo o lo que se le ha comprado"
+              >
+                <option value="">Todos los proveedores</option>
+                {proveedores.map(p => <option key={p._id} value={p._id}>{p.name}</option>)}
+              </select>
+              <div className="flex-1 min-w-0">
+                <Autocomplete
+                  key={proveedor /* al cambiar de proveedor se descarta la lista anterior */}
+                  placeholder={proveedor ? 'Toca para ver sus productos, o busca...' : 'Escribe nombre o SKU, o escanea el código...'}
+                  fetchOptions={buscarProductos}
+                  displayValue={textoProducto}
+                  getOptionValue={item => item._id}
+                  getOptionCode={item => item.sku}
+                  value={producto}
+                  onChange={seleccionarProducto}
+                  onNotFound={productoNoEncontrado}
+                  minLength={proveedor ? 0 : 1}
+                  scanner
+                />
+              </div>
+            </div>
             {producto && (
               <p className="mt-2 text-sm text-gray-700 dark:text-dark-textSecondary">
                 {mismoProducto ? 'Stock sin el ajuste que estás editando' : 'Stock en el sistema'}: <span className="font-bold text-lg">{stock}</span> piezas

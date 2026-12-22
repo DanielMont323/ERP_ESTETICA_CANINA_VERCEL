@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Search, X } from 'lucide-react';
 
@@ -16,7 +16,11 @@ const Autocomplete = ({
   filterParams = {},
   minLength = 2,
   debounceMs = 300,
-  allowDeleteClear = false // Allow Delete key to clear search text when no selection is confirmed
+  allowDeleteClear = false, // Allow Delete key to clear search text when no selection is confirmed
+  // Para lector de código de barras: Enter busca de inmediato y elige si hay un solo resultado
+  scanner = false,
+  getOptionCode, // código de la opción; si coincide completo con lo escaneado se elige sola
+  onNotFound // (texto, error) cuando Enter no encuentra nada
 }) => {
   const [query, setQuery] = useState('');
   const [options, setOptions] = useState([]);
@@ -27,15 +31,30 @@ const Autocomplete = ({
   const [mounted, setMounted] = useState(false);
   const inputRef = useRef(null);
   const dropdownRef = useRef(null);
+  const temporizador = useRef(null);
+  const turno = useRef(0); // solo cuenta la última búsqueda; las respuestas atrasadas se ignoran
+  const elegido = useRef(null); // texto que dejó en el campo la última selección
+
+  useEffect(() => () => { clearTimeout(temporizador.current); turno.current++; }, []);
 
   useEffect(() => {
     setMounted(true);
     return () => setMounted(false);
   }, []);
 
-  // Fetch options with debounce
-  const fetchOptionsDebounced = useCallback(
-    debounce(async (searchQuery) => {
+  // Cancela la búsqueda pendiente y descarta la que esté en camino
+  const cancelarBusqueda = () => {
+    clearTimeout(temporizador.current);
+    turno.current++;
+    setLoading(false);
+  };
+
+  // Fetch options with debounce. El temporizador vive en un ref: antes se recreaba en cada
+  // render y cada tecla lanzaba su propia consulta sin esperar.
+  const fetchOptionsDebounced = (searchQuery) => {
+    clearTimeout(temporizador.current);
+    const miTurno = ++turno.current;
+    temporizador.current = setTimeout(async () => {
       if (minLength > 0 && searchQuery.length < minLength) {
         setOptions([]);
         setIsOpen(false);
@@ -54,33 +73,55 @@ const Autocomplete = ({
           setIsOpen(filtered.length > 0);
         } else if (fetchOptions) {
           const results = await fetchOptions(searchQuery, filterParams);
+          if (miTurno !== turno.current) return;
+          const unico = results.length === 1 ? results[0] : null;
+          if (scanner && unico && getOptionCode && /^\d{8,}$/.test(searchQuery.trim()) && getOptionCode(unico) === searchQuery.trim()) {
+            handleSelectOption(unico);
+            return;
+          }
           setOptions(results);
           setIsOpen(results.length > 0);
         }
         setSelectedIndex(-1);
       } catch (error) {
+        if (miTurno !== turno.current) return;
         console.error('Error fetching options:', error);
         setOptions([]);
         setIsOpen(false);
       } finally {
-        setLoading(false);
+        if (miTurno === turno.current) setLoading(false);
       }
-    }, debounceMs),
-    [fetchOptions, filterParams, minLength, debounceMs, localOptions, displayValue]
-  );
+    }, debounceMs);
+  };
 
-  // Debounce function
-  function debounce(func, wait) {
-    let timeout;
-    return function executedFunction(...args) {
-      const later = () => {
-        clearTimeout(timeout);
-        func(...args);
-      };
-      clearTimeout(timeout);
-      timeout = setTimeout(later, wait);
-    };
-  }
+  // Enter (o el Enter que manda la pistola): busca sin esperar
+  const buscarAhora = async (texto) => {
+    clearTimeout(temporizador.current);
+    const miTurno = ++turno.current;
+    setLoading(true);
+    try {
+      const results = await fetchOptions(texto, filterParams);
+      if (miTurno !== turno.current) return;
+      if (results.length === 1) {
+        handleSelectOption(results[0]);
+        return;
+      }
+      setOptions(results);
+      setIsOpen(results.length > 0);
+      setSelectedIndex(results.length > 0 ? 0 : -1);
+      if (results.length === 0) {
+        if (value) onChange(''); // no dejar elegido el producto anterior
+        inputRef.current?.select();
+        onNotFound?.(texto, null);
+      }
+    } catch (error) {
+      if (miTurno !== turno.current) return;
+      if (value) onChange('');
+      onNotFound?.(texto, error);
+    } finally {
+      if (miTurno === turno.current) setLoading(false);
+    }
+  };
 
   // Update query when value changes externally
   useEffect(() => {
@@ -90,6 +131,11 @@ const Autocomplete = ({
       setQuery('');
     }
   }, [value, displayValue]);
+
+  // Con el texto seleccionado, el siguiente escaneo lo reemplaza en vez de pegarse al final
+  useEffect(() => {
+    if (scanner && value && query === displayValue(value) && document.activeElement === inputRef.current) inputRef.current.select();
+  }, [scanner, value, query]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Close dropdown when clicking outside
   useEffect(() => {
@@ -108,10 +154,13 @@ const Autocomplete = ({
   const handleInputChange = (e) => {
     const newValue = e.target.value;
     setQuery(newValue);
+    setSelectedIndex(-1); // lo resaltado era de la búsqueda anterior
+    elegido.current = null;
     
     if (minLength === 0 || newValue.length >= minLength) {
       fetchOptionsDebounced(newValue);
     } else {
+      cancelarBusqueda();
       setOptions([]);
       setIsOpen(false);
     }
@@ -119,6 +168,7 @@ const Autocomplete = ({
 
   // Handle focus - load options if minLength is 0
   const handleFocus = () => {
+    if (scanner) inputRef.current?.select();
     if (minLength === 0) {
       fetchOptionsDebounced('');
     }
@@ -140,6 +190,8 @@ const Autocomplete = ({
 
   // Handle option selection
   const handleSelectOption = (option) => {
+    cancelarBusqueda();
+    elegido.current = displayValue(option);
     const optionValue = getOptionValue(option);
     onChange(optionValue);
     setQuery(displayValue(option));
@@ -149,6 +201,8 @@ const Autocomplete = ({
 
   // Handle clear
   const handleClear = () => {
+    cancelarBusqueda();
+    elegido.current = null;
     setQuery('');
     onChange('');
     setOptions([]);
@@ -159,6 +213,12 @@ const Autocomplete = ({
 
   // Keyboard navigation
   const handleKeyDown = (e) => {
+    if (scanner && e.key === 'Enter' && !(isOpen && selectedIndex >= 0)) {
+      e.preventDefault();
+      const texto = e.target.value.trim();
+      if (texto && texto !== elegido.current) buscarAhora(texto);
+      return;
+    }
     if (!isOpen) {
       if (e.key === 'ArrowDown' && query.length >= minLength) {
         e.preventDefault();

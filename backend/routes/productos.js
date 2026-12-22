@@ -19,6 +19,38 @@ async function productoBajoFIFO(producto) {
   return !!(await InventoryLayer.exists({ producto: producto._id, isActive: true }));
 }
 
+// Un producto es de un proveedor si es su proveedor principal, si está en su catálogo (producto-proveedor)
+// o si se le ha comprado (compras no canceladas). Solo lectura.
+async function condicionProveedor(supplier) {
+  const [deCatalogo, comprados] = await Promise.all([
+    SupplierProduct.distinct('product', { supplier, isActive: { $ne: false } }),
+    Compra.distinct('items.product', { proveedor: supplier, status: { $ne: 'cancelada' } })
+  ]);
+  return { $or: [{ supplier }, { _id: { $in: [...deCatalogo, ...comprados] } }] };
+}
+
+const escaparRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// Búsqueda flexible: SKU exacto (sin importar mayúsculas ni el cero inicial que algunos lectores
+// agregan o quitan en códigos UPC); si no hay, por parte del SKU o del nombre.
+async function busquedaFlexible(q, supplier) {
+  const base = { isDeleted: { $ne: true }, isActive: true };
+  const filtro = supplier ? { $and: [base, await condicionProveedor(supplier)] } : base;
+  if (!q) return Producto.find(filtro).sort({ name: 1 }).limit(500);
+
+  const variantes = [new RegExp(`^${escaparRegex(q)}$`, 'i')];
+  if (/^0\d{12}$/.test(q)) variantes.push(q.slice(1));
+  if (/^\d{12}$/.test(q)) variantes.push('0' + q);
+  const exactos = await Producto.find({ $and: [filtro, { sku: { $in: variantes } }] }).limit(5);
+  if (exactos.length) {
+    const identico = exactos.find(p => p.sku === q);
+    return identico ? [identico] : exactos;
+  }
+
+  const parte = { $regex: escaparRegex(q), $options: 'i' };
+  return Producto.find({ $and: [filtro, { $or: [{ sku: parte }, { name: parte }] }] }).sort({ name: 1 }).limit(supplier ? 500 : 20);
+}
+
 // Función auxiliar para verificar si un producto tiene historial
 async function checkProductHistory(productId) {
   try {
@@ -56,11 +88,18 @@ async function checkProductHistory(productId) {
 
 // @route   GET /api/productos/search
 // @desc    Buscar productos por nombre o SKU
+//          flexible=true: también por parte del SKU, y acepta "supplier" para filtrar por proveedor
 router.get('/search', authenticateToken, async (req, res) => {
   try {
-    const { q, includeInactive } = req.query;
+    const { includeInactive, supplier } = req.query;
+    const flexible = req.query.flexible === 'true';
+    const q = flexible ? String(req.query.q || '').trim() : req.query.q;
 
-    if (!q) {
+    if (flexible && supplier && !mongoose.isValidObjectId(supplier)) {
+      return res.status(400).json({ success: false, message: 'Proveedor inválido' });
+    }
+
+    if (!q && !(flexible && supplier)) {
       return res.status(400).json({
         success: false,
         message: 'Query parameter "q" is required'
@@ -78,9 +117,11 @@ router.get('/search', authenticateToken, async (req, res) => {
       skuQuery.isActive = true;
     }
 
-    const productoPorSku = await Producto.findOne(skuQuery);
+    const productoPorSku = flexible ? null : await Producto.findOne(skuQuery);
 
-    if (productoPorSku) {
+    if (flexible) {
+      productos = await busquedaFlexible(q, supplier);
+    } else if (productoPorSku) {
       productos.push(productoPorSku);
     } else {
       // Si no hay coincidencia por SKU, buscar por nombre
@@ -155,17 +196,11 @@ router.get('/', async (req, res) => {
     let query = { isDeleted: { $ne: true } };
 
     if (category) query.category = category;
-    // Filtro por proveedor: el producto es de ese proveedor si es su proveedor principal, si está en su
-    // catálogo (producto-proveedor) o si se le ha comprado (compras no canceladas). Solo lectura.
     if (supplier) {
       if (!mongoose.isValidObjectId(supplier)) {
         return res.status(400).json({ success: false, message: 'Proveedor inválido' });
       }
-      const [deCatalogo, comprados] = await Promise.all([
-        SupplierProduct.distinct('product', { supplier, isActive: { $ne: false } }),
-        Compra.distinct('items.product', { proveedor: supplier, status: { $ne: 'cancelada' } })
-      ]);
-      query = { $and: [query, { $or: [{ supplier }, { _id: { $in: [...deCatalogo, ...comprados] } }] }] };
+      query = { $and: [query, await condicionProveedor(supplier)] };
     }
     if (active !== undefined) query.isActive = active === 'true';
     if (lowStock === 'true') {
