@@ -27,7 +27,7 @@ const costoSchema = new mongoose.Schema({
   },
   frequency: {
     type: String,
-    enum: ['único', 'mensual', 'anual'],
+    enum: ['único', 'mensual', 'bimestral', 'anual'],
     default: 'único'
   },
   nextDueDate: {
@@ -54,9 +54,9 @@ const costoSchema = new mongoose.Schema({
 
 // Calcular próxima fecha de pago para costos recurrentes
 costoSchema.pre('save', function(next) {
-  if (this.frequency === 'mensual') {
+  if (this.frequency === 'mensual' || this.frequency === 'bimestral') {
     const nextDate = new Date(this.date);
-    nextDate.setMonth(nextDate.getMonth() + 1);
+    nextDate.setMonth(nextDate.getMonth() + (this.frequency === 'bimestral' ? 2 : 1));
     this.nextDueDate = nextDate;
   } else if (this.frequency === 'anual') {
     const nextDate = new Date(this.date);

@@ -394,6 +394,7 @@ const Costs = () => {
                   >
                     <option value="único">Único</option>
                     <option value="mensual">Mensual</option>
+                    <option value="bimestral">Bimestral (cada 2 meses)</option>
                     <option value="anual">Anual</option>
                   </select>
                 </div>

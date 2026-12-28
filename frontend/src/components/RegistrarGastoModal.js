@@ -10,11 +10,11 @@ import { etiqueta } from '../helpers/etiquetas';
 // para que el gasto quede en el mes que corresponde en Rentabilidad.
 const fechaSugerida = (item) => {
   const hoy = hoyTepicISO();
-  if (item.gasto.frecuencia === 'mensual' && item.dia.slice(0, 7) !== hoy.slice(0, 7)) return item.dia;
+  if (['mensual', 'bimestral'].includes(item.gasto.frecuencia) && item.dia.slice(0, 7) !== hoy.slice(0, 7)) return item.dia;
   return hoy;
 };
 
-// Registra en Costos el pago de un gasto mensual o anual que avisó Recordatorios
+// Registra en Costos el pago de un gasto mensual, bimestral o anual que avisó Recordatorios
 const RegistrarGastoModal = ({ item, onClose, onGuardado }) => {
   const g = item.gasto;
   const [monto, setMonto] = useState(String(g.monto ?? ''));

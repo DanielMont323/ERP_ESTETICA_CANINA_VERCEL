@@ -1,5 +1,5 @@
 /**
- * Gastos que se pagan cada mes o cada año (Costos con frecuencia "mensual" o "anual").
+ * Gastos que se pagan cada mes, cada 2 meses o cada año (Costos con frecuencia "mensual", "bimestral" o "anual").
  *
  * No se crea nada solo: se calcula qué pagos tocan pronto o ya pasaron y todavía no están
  * registrados, para avisarlo en Recordatorios. Al registrarlo (un Costo nuevo con la misma
@@ -9,13 +9,14 @@
  *   Si el último registro es de frecuencia "único", se entiende que ya no se repite.
  * - Mensual: toca el mismo día del mes que el último pago; cuenta como pagado si hay un registro
  *   con esa descripción en ese mes (igual que el aviso del reporte de Rentabilidad).
+ * - Bimestral (luz, agua): toca el mismo día, 2 meses después del último pago.
  * - Anual: toca el mismo día un año después; cuenta como pagado si hay un registro a 60 días o menos.
- * - Se avisa 5 días antes (mensual) o 15 días antes (anual); los atrasados se muestran hasta 2 meses.
+ * - Se avisa 5 días antes (mensual y bimestral) o 15 días antes (anual); los atrasados se muestran hasta 2 meses.
  *
  * - "Cancelar aviso" (Recordatorios): se guarda un recordatorio YA COMPLETADO con campos existentes
  *   (relatedModel 'Costo', relatedId = la plantilla, date = el día que tocaba). El título dice el alcance:
  *   PREFIJO_CANCELADO = solo ese pago; PREFIJO_SUSPENDIDO = no volver a avisar, hasta que se registre
- *   un pago nuevo como mensual o anual. Al borrar ese recordatorio el aviso regresa. No toca Costos.
+ *   un pago nuevo como mensual, bimestral o anual. Al borrar ese recordatorio el aviso regresa. No toca Costos.
  *
  * Fechas: los Costos guardan el día elegido a medianoche UTC (convención "hora de Tepic como UTC").
  */
@@ -28,7 +29,8 @@ const esGastoCancelado = (r) => r.relatedModel === 'Costo' && typeof r.title ===
   && (r.title.startsWith(PREFIJO_CANCELADO) || r.title.startsWith(PREFIJO_SUSPENDIDO));
 
 const DIA_MS = 86400000;
-const DIAS_AVISO = { mensual: 5, anual: 15 };
+const DIAS_AVISO = { mensual: 5, bimestral: 5, anual: 15 };
+const MESES = { mensual: 1, bimestral: 2, anual: 12 };
 const DIAS_ATRASO_MAX = 62;
 const VENTANA_ANUAL_DIAS = 60;
 
@@ -46,9 +48,7 @@ function ocurrencias(base, frecuencia, desde, hasta) {
   const dia = b.getUTCDate();
   const res = [];
   for (let k = 1; k < 1200; k += 1) {
-    const f = frecuencia === 'anual'
-      ? fechaDia(b.getUTCFullYear() + k, b.getUTCMonth(), dia)
-      : fechaDia(b.getUTCFullYear(), b.getUTCMonth() + k, dia);
+    const f = fechaDia(b.getUTCFullYear(), b.getUTCMonth() + k * MESES[frecuencia], dia);
     if (f > hasta) break;
     if (f >= desde) res.push(f);
   }
@@ -79,7 +79,7 @@ async function leerCancelados() {
  * @returns {Promise<Array<{ plantilla: object, fecha: Date }>>} pagos que tocan y no están registrados
  */
 async function porPagar(ahora = new Date()) {
-  const recurrentes = await Costo.find({ isActive: true, frequency: { $in: ['mensual', 'anual'] } })
+  const recurrentes = await Costo.find({ isActive: true, frequency: { $in: Object.keys(DIAS_AVISO) } })
     .select('description').lean();
   if (recurrentes.length === 0) return [];
   const claves = new Set(recurrentes.map(c => norm(c.description)));

@@ -63,6 +63,30 @@ describe('gastos por pagar', () => {
     expect(await porPagar(A('2026-12-12'))).toHaveLength(0);
   });
 
+  test('bimestral: avisa cada 2 meses, y al pagar tarde o temprano cuenta desde ese pago', async () => {
+    const luz = (date, extra) => costo({ description: 'Luz', category: 'servicios', amount: 1874, date: D(date), ...extra });
+    await luz('2026-08-18', { frequency: 'mensual' }); // registro viejo, antes de existir "bimestral"
+    const c = await luz('2026-10-18', { frequency: 'bimestral' });
+    expect(c.nextDueDate.toISOString().slice(0, 7)).toBe('2026-12');
+    expect(await porPagar(A('2026-11-25'))).toHaveLength(0);
+    expect(await porPagar(A('2026-12-12'))).toHaveLength(0);
+    const dia = async (hoy) => (await porPagar(A(hoy))).map(x => x.fecha.toISOString().slice(0, 10));
+    expect(await dia('2026-12-13')).toEqual(['2026-12-18']);
+    expect(await dia('2026-12-28')).toEqual(['2026-12-18']);
+    await luz('2027-01-03', { frequency: 'bimestral' });
+    expect(await dia('2027-02-20')).toEqual([]);
+    expect(await dia('2027-03-01')).toEqual(['2027-03-03']);
+  });
+
+  test('se puede guardar y cambiar a bimestral desde Costos', async () => {
+    const c = await costo({ description: 'Agua' });
+    const r = await h.request(h.app).put(`/api/costos/${c._id}`).set(h.auth(admin.token)).send({ frequency: 'bimestral' });
+    expect(r.status).toBe(200);
+    expect(r.body.data.frequency).toBe('bimestral');
+    const nuevo = await h.request(h.app).post('/api/costos').set(h.auth(admin.token)).send({ description: 'Gas', type: 'fijo', category: 'servicios', amount: 1, date: '2026-12-01', frequency: 'bimestral' });
+    expect(nuevo.status).toBe(201);
+  });
+
   test('anual: avisa 15 días antes y se quita con un pago cercano', async () => {
     await costo({ description: 'Licencia municipal', category: 'impuestos', amount: 3000, frequency: 'anual', date: D('2026-01-20') });
     expect(await porPagar(A('2027-01-04'))).toHaveLength(0);

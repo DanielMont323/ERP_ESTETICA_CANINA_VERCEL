@@ -4,7 +4,7 @@ import { X } from 'lucide-react';
 import { remindersAPI } from '../services/api';
 import { formatCalendarDate } from '../helpers/dateUtils';
 
-// Cancela el aviso de un gasto mensual o anual (por ejemplo, la luz el mes que no llega recibo).
+// Cancela el aviso de un gasto mensual, bimestral o anual (por ejemplo, la luz el mes que no llega recibo).
 // No registra ningún pago ni cambia Costos; se puede deshacer desde "Completados".
 const CancelarGastoModal = ({ item, onClose, onListo }) => {
   const [alcance, setAlcance] = useState('este');
@@ -31,7 +31,7 @@ const CancelarGastoModal = ({ item, onClose, onListo }) => {
 
   const opciones = [
     { id: 'este', titulo: `Solo este aviso (${formatCalendarDate(item.fecha)})`, ayuda: 'El siguiente pago sí se avisa. Úsalo si este mes no toca pagar.' },
-    { id: 'todos', titulo: 'Ya no avisar de este gasto', ayuda: 'Se quitan todos sus avisos. Vuelven si registras otro pago mensual o anual con el mismo nombre en Costos.' }
+    { id: 'todos', titulo: 'Ya no avisar de este gasto', ayuda: 'Se quitan todos sus avisos. Vuelven si registras otro pago mensual, bimestral o anual con el mismo nombre en Costos.' }
   ];
 
   return (
@@ -59,7 +59,7 @@ const CancelarGastoModal = ({ item, onClose, onListo }) => {
           </div>
           <div>
             <label className="form-label" htmlFor="nota-gasto">Nota (opcional)</label>
-            <input id="nota-gasto" type="text" className="form-input" maxLength={300} value={nota} onChange={e => setNota(e.target.value)} placeholder="Ej. el recibo llega cada 2 meses" />
+            <input id="nota-gasto" type="text" className="form-input" maxLength={300} value={nota} onChange={e => setNota(e.target.value)} placeholder="Ej. este mes no llegó recibo" />
           </div>
           <p className="text-xs text-gray-500 dark:text-dark-textSecondary">No se registra ningún pago ni se cambia nada en Costos.</p>
           <div className="flex justify-end gap-2">

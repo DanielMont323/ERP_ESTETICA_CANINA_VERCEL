@@ -13,7 +13,7 @@
  * = Utilidad de operación
  *
  * Las compras NO son costo: entran al inventario y se vuelven costo cuando se vende la mercancía.
- * Los gastos "mensuales" que no se capturaron en un mes del periodo se reportan aparte
+ * Los gastos "mensuales" y "bimestrales" que no se capturaron en un mes del periodo se reportan aparte
  * (no se suman a la utilidad capturada; se muestra una utilidad ajustada con ellos).
  */
 const Venta = require('../models/Venta');
@@ -51,14 +51,19 @@ async function costosFifoPorVenta(ventaIds) {
   return porVenta;
 }
 
-// Gastos mensuales que no se capturaron en algún mes del periodo (solo hasta hoy).
+// Gastos mensuales o bimestrales que no se capturaron en el mes que tocaban (solo hasta hoy).
 async function recurrentesNoCapturados(rango, ahora) {
   const hoy = toGMT7(ahora);
   const limite = rango.end < hoy ? rango.end : hoy;
-  const plantillas = await Costo.find({ isActive: true, frequency: 'mensual', date: { $lte: limite } })
+  const recurrentes = await Costo.find({ isActive: true, frequency: { $in: ['mensual', 'bimestral'] } })
     .sort({ date: 1 }).lean();
+  const plantillas = recurrentes.filter(p => new Date(p.date) <= limite);
   if (plantillas.length === 0) return [];
   const norm = s => String(s || '').trim().toLowerCase();
+  // Cada cuánto se paga: lo dice el registro más reciente. Así, si la luz pasa a "bimestral", los
+  // registros anteriores guardados como "mensual" no marcan faltantes en los meses que no tocaba.
+  const cadaMeses = new Map();
+  for (const p of recurrentes) cadaMeses.set(norm(p.description), p.frequency === 'bimestral' ? 2 : 1);
   // Última plantilla por descripción
   const porDescripcion = new Map();
   for (const p of plantillas) porDescripcion.set(norm(p.description), p);
@@ -75,7 +80,9 @@ async function recurrentesNoCapturados(rango, ahora) {
       const diasMes = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
       const ocurrencia = new Date(Date.UTC(y, m, Math.min(dia, diasMes), 12));
       const posterior = inicioMes > new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), 1));
-      if (posterior && ocurrencia >= rango.start && ocurrencia <= limite) {
+      const mesesDesdeBase = (y - base.getUTCFullYear()) * 12 + (m - base.getUTCMonth());
+      const toca = mesesDesdeBase % cadaMeses.get(desc) === 0;
+      if (posterior && toca && ocurrencia >= rango.start && ocurrencia <= limite) {
         const capturados = await Costo.find({ isActive: true, date: { $gte: inicioMes, $lte: finMes } })
           .select('description').lean();
         if (!capturados.some(c => norm(c.description) === desc)) {

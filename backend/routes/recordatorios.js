@@ -391,7 +391,7 @@ router.post('/caducidad/atender', async (req, res) => {
 });
 
 // @route   POST /api/recordatorios/gasto/cancelar
-// @desc    Cancelar el aviso de un gasto mensual o anual que no se va a pagar.
+// @desc    Cancelar el aviso de un gasto mensual, bimestral o anual que no se va a pagar.
 //          Body: { costoId, dia: 'AAAA-MM-DD' (día que tocaba), alcance: 'este' | 'todos', nota (opcional) }
 //          Se guarda como recordatorio completado (sin campos nuevos); borrarlo regresa el aviso. NO toca Costos.
 router.post('/gasto/cancelar', async (req, res) => {
@@ -403,7 +403,7 @@ router.post('/gasto/cancelar', async (req, res) => {
 
     const texto = typeof nota === 'string' ? nota.trim().slice(0, 300) : '';
     const detalle = alcance === 'todos'
-      ? 'Ya no se avisa de este gasto hasta que se registre otro pago mensual o anual en Costos'
+      ? 'Ya no se avisa de este gasto hasta que se registre otro pago mensual, bimestral o anual en Costos'
       : `No se avisa del pago del ${dia.split('-').reverse().join('/')}`;
     const r = await Recordatorio.create({
       title: `${alcance === 'todos' ? PREFIJO_SUSPENDIDO : PREFIJO_CANCELADO}${aviso.plantilla.description}`,

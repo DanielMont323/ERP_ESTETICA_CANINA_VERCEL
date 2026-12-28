@@ -128,6 +128,15 @@ describe('gastos mensuales no capturados', () => {
     expect(f).toHaveLength(1);
     expect(f[0]).toMatchObject({ descripcion: 'Renta', monto: 4000, mes: '2026-10' });
   });
+  test('bimestral: solo falta en el mes que tocaba, aunque haya registros viejos como mensual', async () => {
+    const luz = (date, frequency) => Costo.create({ description: 'Luz', type: 'fijo', amount: 1874, category: 'servicios', date: d(date), frequency });
+    await luz('2026-08-18T00:00:00Z', 'mensual');
+    await luz('2026-10-18T00:00:00Z', 'bimestral');
+    const f = await recurrentesNoCapturados({ start: d('2026-08-01T00:00:00Z'), end: d('2026-12-31T23:59:59.999Z') }, d('2026-12-28T18:00:00Z'));
+    expect(f.map(x => x.mes)).toEqual(['2026-12']);
+    const sep = await recurrentesNoCapturados({ start: d('2026-09-01T00:00:00Z'), end: d('2026-09-30T23:59:59.999Z') }, d('2026-12-28T18:00:00Z'));
+    expect(sep).toEqual([]);
+  });
   test('no la marca si se capturó en el mes, ni antes de su fecha', async () => {
     await Costo.create({ description: 'Renta', type: 'fijo', amount: 4000, category: 'renta', date: d('2026-09-21T00:00:00Z'), frequency: 'mensual' });
     await Costo.create({ description: 'renta ', type: 'fijo', amount: 4000, category: 'renta', date: d('2026-10-05T00:00:00Z') });

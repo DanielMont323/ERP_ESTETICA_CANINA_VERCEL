@@ -183,7 +183,7 @@ async function construirBandeja({ vista = 'pendientes', ahora = new Date() } = {
     }
   }
 
-  // Gastos mensuales o anuales que tocan pagar y no están registrados en Costos (se calculan; no se guardan)
+  // Gastos mensuales, bimestrales o anuales que tocan pagar y no están registrados en Costos (se calculan; no se guardan)
   const deGastos = [];
   if (vista !== 'completados') {
     const { porPagar } = require('./gastosRecurrentes');
