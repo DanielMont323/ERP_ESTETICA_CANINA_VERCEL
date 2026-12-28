@@ -97,6 +97,30 @@ const aplicadoRegistrado = (lista, sel, maximo) => Math.round(Math.max(0, Math.m
   maximo
 )) * 100) / 100;
 
+// Mascotas del cliente con su peso, a la vista antes de agregar el servicio
+const PesoMascotas = ({ mascotas, clienteId }) => {
+  const delCliente = mascotas.filter(m => String(m.owner?._id || m.owner) === String(clienteId));
+  if (delCliente.length === 0) return null;
+  return (
+    <div data-peso-mascotas>
+      <p className="form-label">Peso de {delCliente.length === 1 ? 'su mascota' : 'sus mascotas'}</p>
+      <ul className="flex flex-wrap gap-2">
+        {delCliente.map(m => (
+          <li key={m._id} className="flex items-center gap-3 rounded-lg border border-gray-200 dark:border-dark-border bg-gray-50 dark:bg-dark-surface px-3 py-2">
+            <span className="min-w-0">
+              <span className="block font-medium text-gray-900 dark:text-dark-text">{m.name}</span>
+              {m.breed && <span className="block text-xs text-gray-500 dark:text-dark-textSecondary">{m.breed}</span>}
+            </span>
+            <span className={`whitespace-nowrap font-bold ${m.weight ? 'text-lg text-brand-burgundy' : 'text-sm text-warning-700'}`}>
+              {m.weight ? `${m.weight} kg` : 'Sin peso'}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+};
+
 // Mascota en los selectores de la venta: nombre, raza y peso (para cobrar según el tamaño)
 const etiquetaMascota = (p) => (p ? `${p.name || ''}${p.breed ? ` - ${p.breed}` : ''}${p.weight ? ` · ${p.weight} kg` : ''}` : '');
 
@@ -2369,6 +2393,9 @@ const Sales = () => {
                         minLength={1}
                       />
                     </div>
+
+                    {/* Peso de las mascotas del cliente, para elegir el servicio según el tamaño */}
+                    {selectedCustomer && <PesoMascotas mascotas={pets} clienteId={selectedCustomer._id} />}
 
                     {/* Unified Search */}
                     <div>

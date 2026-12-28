@@ -14,6 +14,7 @@
  */
 const Recordatorio = require('../models/Recordatorio');
 const CarnetVacunacion = require('../models/CarnetVacunacion');
+const { esGastoCancelado } = require('./gastosRecurrentes');
 
 const OFFSET_TEPIC_MS = 7 * 3600000;
 
@@ -69,7 +70,8 @@ function deManual(r, ahora) {
     puedeNotificarDueno: r.type === 'vacuna',
     cuentaPorPagar: r.cuentaPorPagar || null,
     creadoPor: r.user?.name || null,
-    caducidadAtendida: esCaducidadAtendida(r) || undefined
+    caducidadAtendida: esCaducidadAtendida(r) || undefined,
+    gastoCancelado: esGastoCancelado(r) || undefined
   };
 }
 

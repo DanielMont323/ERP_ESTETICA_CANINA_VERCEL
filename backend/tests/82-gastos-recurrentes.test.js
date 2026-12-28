@@ -71,6 +71,57 @@ describe('gastos por pagar', () => {
     expect(await porPagar(A('2027-01-26'))).toHaveLength(0);
   });
 
+  describe('cancelar avisos', () => {
+    const Recordatorio = require('../models/Recordatorio');
+    const hoy = () => new Date(Date.now() - 7 * 3600000).toISOString().slice(0, 10);
+    const hace = (meses) => { const d = new Date(`${hoy().slice(0, 7)}-01T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() - meses); return d; };
+    const cancelar = (body) => h.request(h.app).post('/api/recordatorios/gasto/cancelar').set(h.auth(admin.token)).send(body);
+    const gastos = async () => (await bandeja()).body.data.items.filter(i => i.origen === 'gasto');
+    // Como la luz real: guardada "mensual" pero se paga cada 2 meses. Toca el día 1.
+    const luz = () => costo({ description: 'Luz', category: 'servicios', amount: 1874, date: hace(2), createdAt: hace(2) });
+
+    test('solo este aviso: se quita ese mes, los demás siguen, y no cambia Costos', async () => {
+      const c = await luz();
+      const antes = await gastos();
+      expect(antes.length).toBeGreaterThanOrEqual(2);
+      const body = { costoId: String(c._id), dia: antes[0].dia, alcance: 'este', nota: 'Es bimestral' };
+      expect((await cancelar(body)).status).toBe(201);
+      expect((await gastos()).map(g => g.dia)).toEqual(antes.slice(1).map(g => g.dia));
+      expect((await cancelar(body)).status).toBe(409);
+      expect(await Costo.countDocuments()).toBe(1);
+
+      const hechos = (await h.request(h.app).get('/api/recordatorios/bandeja?vista=completados').set(h.auth(admin.token))).body.data.items;
+      expect(hechos).toHaveLength(1);
+      expect(hechos[0]).toMatchObject({ titulo: 'Aviso cancelado: Luz', gastoCancelado: true });
+      expect(hechos[0].descripcion).toMatch(/Es bimestral/);
+
+      // Deshacer: borrar la cancelación regresa el aviso
+      expect((await h.request(h.app).delete(`/api/recordatorios/${hechos[0].recordatorioId}`).set(h.auth(admin.token))).status).toBe(200);
+      expect((await gastos()).map(g => g.dia)).toEqual(antes.map(g => g.dia));
+    });
+
+    test('ya no avisar: quita todos los de ese gasto, no los de otros, y regresa al registrar otro pago', async () => {
+      const c = await luz();
+      await costo({ date: hace(1) });
+      const g = (await gastos()).find(x => x.gasto.descripcion === 'Luz');
+      expect((await cancelar({ costoId: String(c._id), dia: g.dia, alcance: 'todos' })).status).toBe(201);
+      const quedan = await gastos();
+      expect(quedan.length).toBeGreaterThan(0);
+      expect(quedan.every(x => x.gasto.descripcion === 'Renta local')).toBe(true);
+
+      await Costo.create({ description: 'luz', type: 'fijo', category: 'servicios', amount: 1900, frequency: 'mensual', date: hace(1) });
+      expect((await gastos()).some(x => x.gasto.descripcion === 'luz')).toBe(true);
+    });
+
+    test('rechaza datos inválidos', async () => {
+      const c = await luz();
+      expect((await cancelar({ costoId: String(c._id), dia: '2020-01-01', alcance: 'este' })).status).toBe(409);
+      expect((await cancelar({ costoId: 'x', dia: hoy(), alcance: 'este' })).status).toBe(409);
+      expect((await cancelar({ costoId: String(c._id), dia: hoy() })).status).toBe(400);
+      expect(await Recordatorio.countDocuments()).toBe(0);
+    });
+  });
+
   test('sale en la bandeja como gasto con los datos para registrarlo', async () => {
     const hoy = new Date(Date.now() - 7 * 3600000).toISOString().slice(0, 10);
     const base = new Date(D(hoy).getTime());

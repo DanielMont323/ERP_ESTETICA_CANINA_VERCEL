@@ -42,6 +42,17 @@ test('sigue rechazando pagos mayores al saldo en centavos', async () => {
   expect((await CuentaPorPagar.findById(c._id).lean()).status).toBe('pendiente');
 });
 
+test('filtro de cuentas con IVA y sin IVA', async () => {
+  await cuentaConFraccion();
+  await CuentaPorPagar.create({ proveedor: base.proveedor._id, compra: new mongoose.Types.ObjectId(), subtotal: 100, monto: 100, montoBase: 100, saldo: 100, dueDate: new Date('2026-12-04T12:00:00Z') });
+  const listar = async (q) => (await h.request(h.app).get(`/api/cuentas-por-pagar${q}`).set(h.auth(admin.token))).body;
+  const con = await listar('?iva=con');
+  expect(con.data.map(c => c.hasIVA)).toEqual([true]);
+  expect(con.pagination.total).toBe(1);
+  expect((await listar('?iva=sin')).data.map(c => c.montoBase)).toEqual([100]);
+  expect((await listar('')).data).toHaveLength(2);
+});
+
 test('rechaza montos en cero o negativos', async () => {
   const c = await cuentaConFraccion();
   expect((await pagar(c._id, 0)).status).toBe(400);

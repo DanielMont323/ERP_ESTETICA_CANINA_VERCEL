@@ -11,6 +11,7 @@ import DetallePagoModal from '../components/DetallePagoModal';
 import CompletarDosisModal from '../components/CompletarDosisModal';
 import RegistrarGastoModal from '../components/RegistrarGastoModal';
 import AtenderCaducidadModal from '../components/AtenderCaducidadModal';
+import CancelarGastoModal from '../components/CancelarGastoModal';
 import { grupoAviso, mensajeAviso, enlaceWhatsapp, abrirWhatsapp, fechaCarnet } from '../helpers/avisoWhatsapp';
 import {
   Plus,
@@ -25,7 +26,9 @@ import {
   DollarSign,
   ClipboardCheck,
   MessageCircle,
-  CalendarCheck
+  CalendarCheck,
+  BellOff,
+  RotateCcw
 } from 'lucide-react';
 
 // Para reutilizar el formulario de edición de siempre con un elemento de la bandeja
@@ -70,7 +73,7 @@ const textoCompletado = (c) => {
   return `Completado${c.fecha ? ` el ${fechaHora(c.fecha)}` : ''}${c.nombre ? ` por ${c.nombre}` : ''}`;
 };
 
-const Bandeja = ({ items, ocultos = 0, onAtenderCaducidad, todos = [], onAvisar, onConfirmar, conteo, vista, setVista, filtroTipo, setFiltroTipo, hoy, onCompletar, onNotificar, onReagendar, onEditar, onVerPago, onEliminar, onRegistrarGasto, ocupado }) => (
+const Bandeja = ({ items, ocultos = 0, onAtenderCaducidad, todos = [], onAvisar, onConfirmar, conteo, vista, setVista, filtroTipo, setFiltroTipo, hoy, onCompletar, onNotificar, onReagendar, onEditar, onVerPago, onEliminar, onRegistrarGasto, onCancelarGasto, ocupado }) => (
   <div className="space-y-4">
     <div className="flex flex-col md:flex-row md:items-center gap-3">
       <div className="inline-flex rounded-lg border border-gray-200 dark:border-dark-border overflow-hidden" role="tablist" aria-label="Ver recordatorios">
@@ -121,14 +124,14 @@ const Bandeja = ({ items, ocultos = 0, onAtenderCaducidad, todos = [], onAvisar,
             <div
               key={item.id}
               className={`card ${e.borde} ${manual ? 'cursor-pointer' : ''}`}
-              onDoubleClick={manual && !item.caducidadAtendida ? alDobleClic(() => (item.tipo === 'pago' ? onVerPago(item) : onEditar(item.original))) : undefined}
-              title={manual ? (item.tipo === 'pago' ? 'Doble clic para ver la compra y la cuenta por pagar' : TITULO_DOBLE_CLIC) : undefined}
+              onDoubleClick={manual && !item.caducidadAtendida && !item.gastoCancelado ? alDobleClic(() => (item.tipo === 'pago' ? onVerPago(item) : onEditar(item.original))) : undefined}
+              title={manual && !item.caducidadAtendida && !item.gastoCancelado ? (item.tipo === 'pago' ? 'Doble clic para ver la compra y la cuenta por pagar' : TITULO_DOBLE_CLIC) : undefined}
               data-estado={estado}
             >
               <div className="card-body space-y-2">
                 <div className="flex items-start justify-between gap-2">
                   <h3 className="text-base font-medium text-gray-800 dark:text-dark-text">{item.titulo}</h3>
-                  <span className={`badge ${e.badge} shrink-0`}>{item.origen === 'caducidad' && estado === 'retrasado' ? 'Caducado' : e.texto}</span>
+                  <span className={`badge ${e.badge} shrink-0`}>{item.origen === 'caducidad' && estado === 'retrasado' ? 'Caducado' : item.gastoCancelado ? 'Cancelado' : e.texto}</span>
                 </div>
                 {item.descripcion && <p className="text-sm text-gray-600 dark:text-dark-textSecondary">{item.descripcion}</p>}
                 {item.dueno?.telefono && pendiente && (
@@ -139,7 +142,7 @@ const Bandeja = ({ items, ocultos = 0, onAtenderCaducidad, todos = [], onAvisar,
                     <Calendar className="h-4 w-4 mr-1" />
                     {item.origen === 'carnet' && item.reagendado ? 'Recordatorio: ' : item.origen === 'carnet' ? 'Próxima dosis: ' : item.origen === 'puntos' ? 'Se reinician: ' : item.origen === 'gasto' ? 'Toca pagar: ' : item.origen === 'caducidad' ? (item.producto?.caducado ? 'Caducó: ' : 'Caduca: ') : ''}{formatCalendarDate(item.fecha)}
                   </span>
-                  <span className="badge badge-gray">{item.origen === 'gasto' ? 'Gasto' : item.origen === 'caducidad' ? 'Caducidad' : etiqueta(item.tipo)}</span>
+                  <span className="badge badge-gray">{item.origen === 'gasto' || item.gastoCancelado ? 'Gasto' : item.origen === 'caducidad' ? 'Caducidad' : etiqueta(item.tipo)}</span>
                   {manual && item.prioridad && <span className="badge badge-gray">Prioridad {item.prioridad}</span>}
                 </div>
                 {item.origen === 'carnet' && item.reagendado && (
@@ -163,17 +166,27 @@ const Bandeja = ({ items, ocultos = 0, onAtenderCaducidad, todos = [], onAvisar,
                     Dueño notificado el {fechaHora(item.duenoNotificado.fecha)}{item.duenoNotificado.nombre ? ` por ${item.duenoNotificado.nombre}` : ''}
                   </p>
                 )}
-                {!pendiente && <p className="text-xs text-gray-500 dark:text-dark-textSecondary">{item.caducidadAtendida ? textoCompletado(item.completado).replace(/^Completado/, 'Atendido') : textoCompletado(item.completado)}</p>}
+                {!pendiente && <p className="text-xs text-gray-500 dark:text-dark-textSecondary">{item.gastoCancelado ? textoCompletado(item.completado).replace(/^Completado/, 'Cancelado') : item.caducidadAtendida ? textoCompletado(item.completado).replace(/^Completado/, 'Atendido') : textoCompletado(item.completado)}</p>}
 
                 {junto.length > 0 && (
                   <p className="text-xs text-gray-500 dark:text-dark-textSecondary">Se avisa en el mismo mensaje junto con: {junto.map(g => g.titulo).join(', ')}</p>
                 )}
                 <div className="flex flex-wrap items-center gap-2 pt-1">
                   {/* Puntos por vencer: es solo un aviso; desaparece solo cuando el saldo se reinicia */}
-                  {/* Gasto por pagar: se quita solo al registrar el pago en Costos */}
+                  {/* Gasto por pagar: se quita al registrar el pago en Costos, o con "Cancelar aviso" si no toca pagarlo */}
                   {pendiente && item.origen === 'gasto' && (
                     <button onClick={() => onRegistrarGasto(item)} className="btn btn-sm btn-success inline-flex items-center gap-1">
                       <DollarSign className="h-4 w-4" /> Registrar pago
+                    </button>
+                  )}
+                  {pendiente && item.origen === 'gasto' && (
+                    <button onClick={() => onCancelarGasto(item)} className="btn btn-sm btn-secondary inline-flex items-center gap-1" title="Quitar este aviso sin registrar ningún pago">
+                      <BellOff className="h-4 w-4" /> Cancelar aviso
+                    </button>
+                  )}
+                  {item.gastoCancelado && (
+                    <button onClick={() => onEliminar(item.recordatorioId)} className="btn btn-sm btn-secondary inline-flex items-center gap-1" title="Deshacer la cancelación">
+                      <RotateCcw className="h-4 w-4" /> Volver a avisar
                     </button>
                   )}
                   {/* Caducidad: se quita sola al vender o dar de baja las piezas, o con "Atender" y una nota de qué se hizo */}
@@ -212,7 +225,7 @@ const Bandeja = ({ items, ocultos = 0, onAtenderCaducidad, todos = [], onAvisar,
                       <CalendarClock className="h-4 w-4" /> Reagendar
                     </button>
                   )}
-                  {manual && (
+                  {manual && !item.gastoCancelado && (
                     <span className="ml-auto flex items-center gap-2">
                       {item.tipo === 'pago' && (
                         <button onClick={() => onVerPago(item)} className="text-gray-600 hover:text-gray-900" title="Ver compra y cuenta por pagar" aria-label="Ver compra y cuenta por pagar">
@@ -248,6 +261,7 @@ const Reminders = () => {
   const [completarDosis, setCompletarDosis] = useState(null);
   const [registrarGasto, setRegistrarGasto] = useState(null);
   const [atenderCaducidad, setAtenderCaducidad] = useState(null);
+  const [cancelarGasto, setCancelarGasto] = useState(null);
   const [hoy, setHoy] = useState(hoyTepicISO());
   const [automaticReminders, setAutomaticReminders] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -346,9 +360,9 @@ const Reminders = () => {
       || (filtroTipo === 'pago' && i.tipo === 'pago')
       || (filtroTipo === 'vacunas' && (i.tipo === 'vacuna' || i.tipo === 'desparasitante'))
       || (filtroTipo === 'puntos' && i.tipo === 'puntos')
-      || (filtroTipo === 'gastos' && i.tipo === 'gasto')
+      || (filtroTipo === 'gastos' && (i.tipo === 'gasto' || i.gastoCancelado))
       || (filtroTipo === 'caducidad' && (i.tipo === 'caducidad' || i.caducidadAtendida))
-      || (filtroTipo === 'otros' && !i.caducidadAtendida && !['pago', 'vacuna', 'desparasitante', 'puntos', 'gasto', 'caducidad'].includes(i.tipo))
+      || (filtroTipo === 'otros' && !i.caducidadAtendida && !i.gastoCancelado && !['pago', 'vacuna', 'desparasitante', 'puntos', 'gasto', 'caducidad'].includes(i.tipo))
       || (filtroTipo === 'notificados' && notificado(i)))
     .filter(i => !texto || i.titulo?.toLowerCase().includes(texto) || i.descripcion?.toLowerCase().includes(texto))
     .map(i => (i.origen === 'manual' ? { ...i, original: aFormulario(i) } : i));
@@ -399,10 +413,12 @@ const Reminders = () => {
     setShowDeleteModal(true);
   };
 
+  const esDeshacerGasto = Boolean((bandeja.items || []).find(i => i.recordatorioId === deleteReminderId)?.gastoCancelado);
+
   const confirmDelete = async () => {
     try {
       await remindersAPI.delete(deleteReminderId);
-      toast.success('Recordatorio eliminado correctamente');
+      toast.success(esDeshacerGasto ? 'Listo, se vuelve a avisar de este gasto' : 'Recordatorio eliminado correctamente');
       refrescar();
     } catch (error) {
       toast.error('Error al eliminar recordatorio');
@@ -543,10 +559,14 @@ const Reminders = () => {
       )}
 
       {/* Manual Reminders */}
-      {!showAutomatic && <Bandeja items={bandejaVisible} ocultos={ocultos} conteo={conteoVista} vista={vista} setVista={setVista} filtroTipo={filtroTipo} setFiltroTipo={setFiltroTipo} hoy={hoy} todos={bandeja.items} onAvisar={avisarWhatsapp} onConfirmar={(grupo) => setCompletarDosis({ ...grupo[0], grupo, pasoInicial: 'reagendar', confirmarCita: true })} onCompletar={completar} onNotificar={notificar} onReagendar={(item) => setCompletarDosis({ ...item, pasoInicial: 'reagendar' })} onEditar={handleEditReminder} onVerPago={setDetallePago} onEliminar={handleDeleteReminder} onRegistrarGasto={setRegistrarGasto} onAtenderCaducidad={setAtenderCaducidad} ocupado={ocupado} />}
+      {!showAutomatic && <Bandeja items={bandejaVisible} ocultos={ocultos} conteo={conteoVista} vista={vista} setVista={setVista} filtroTipo={filtroTipo} setFiltroTipo={setFiltroTipo} hoy={hoy} todos={bandeja.items} onAvisar={avisarWhatsapp} onConfirmar={(grupo) => setCompletarDosis({ ...grupo[0], grupo, pasoInicial: 'reagendar', confirmarCita: true })} onCompletar={completar} onNotificar={notificar} onReagendar={(item) => setCompletarDosis({ ...item, pasoInicial: 'reagendar' })} onEditar={handleEditReminder} onVerPago={setDetallePago} onEliminar={handleDeleteReminder} onRegistrarGasto={setRegistrarGasto} onAtenderCaducidad={setAtenderCaducidad} onCancelarGasto={setCancelarGasto} ocupado={ocupado} />}
 
       {atenderCaducidad && (
         <AtenderCaducidadModal item={atenderCaducidad} onClose={() => setAtenderCaducidad(null)} onListo={() => { setAtenderCaducidad(null); refrescar(); }} />
+      )}
+
+      {cancelarGasto && (
+        <CancelarGastoModal item={cancelarGasto} onClose={() => setCancelarGasto(null)} onListo={() => { setCancelarGasto(null); refrescar(); }} />
       )}
 
       {registrarGasto && (
@@ -664,10 +684,10 @@ const Reminders = () => {
           setDeleteReminderId(null);
         }}
         onConfirm={confirmDelete}
-        title="Eliminar recordatorio"
-        message="¿Estás seguro de que deseas eliminar este recordatorio? Esta acción no se puede deshacer."
-        confirmText="Eliminar"
-        type="danger"
+        title={esDeshacerGasto ? 'Volver a avisar' : 'Eliminar recordatorio'}
+        message={esDeshacerGasto ? 'Se quita la cancelación y el aviso regresa a Pendientes si todavía toca pagarlo.' : '¿Estás seguro de que deseas eliminar este recordatorio? Esta acción no se puede deshacer.'}
+        confirmText={esDeshacerGasto ? 'Volver a avisar' : 'Eliminar'}
+        type={esDeshacerGasto ? 'warning' : 'danger'}
       />
     </div>
   );

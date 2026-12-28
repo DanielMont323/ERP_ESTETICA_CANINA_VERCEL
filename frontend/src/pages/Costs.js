@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { useKeyboardFormNavigation } from '../hooks/useKeyboardFormNavigation';
 import { costsAPI } from '../services/api';
 import { hoyTepicISO } from '../helpers/dateUtils';
 import { etiqueta } from '../helpers/etiquetas';
@@ -40,6 +41,10 @@ const Costs = () => {
     date: hoyTepicISO(),
     frequency: 'único'
   });
+
+  // Teclado numérico: + pasa al siguiente campo y - regresa al anterior
+  const formRef = useRef(null);
+  useKeyboardFormNavigation(formRef, showModal);
 
   useEffect(() => {
     fetchCosts();
@@ -317,12 +322,13 @@ const Costs = () => {
               <h3 className="text-lg font-semibold text-gray-500 dark:text-dark-textSecondary dark:text-dark-text mb-4">
                 {editingCost ? 'Editar Costo' : 'Nuevo Costo'}
               </h3>
-              <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+              <form ref={formRef} onSubmit={handleSubmit} className="mt-4 space-y-4">
                 <div>
                   <label className="form-label">Descripción</label>
                   <input
                     type="text"
                     required
+                    autoFocus
                     value={formData.description}
                     onChange={(e) => setFormData({...formData, description: e.target.value})}
                     className="form-input"
@@ -364,6 +370,7 @@ const Costs = () => {
                     min="0"
                     required
                     value={formData.amount}
+                    onFocus={(e) => e.target.select()}
                     onChange={(e) => setFormData({...formData, amount: parseFloat(e.target.value)})}
                     className="form-input"
                   />

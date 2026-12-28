@@ -8,6 +8,7 @@ const { getCurrentDateGMT7 } = require('../helpers/timezone');
 const mongoose = require('mongoose');
 const { construirBandeja, quien, hoyTepic, diaDe, proximaDosisEfectiva, NOTA_AVISO_WHATSAPP, DIAS_REAVISO, PREFIJO_CADUCIDAD_ATENDIDA } = require('../helpers/recordatoriosBandeja');
 const { detallePago } = require('../helpers/recordatorioPago');
+const { porPagar, PREFIJO_CANCELADO, PREFIJO_SUSPENDIDO } = require('../helpers/gastosRecurrentes');
 const router = express.Router();
 
 // @route   GET /api/recordatorios
@@ -386,6 +387,41 @@ router.post('/caducidad/atender', async (req, res) => {
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: 'Error al atender el aviso' });
+  }
+});
+
+// @route   POST /api/recordatorios/gasto/cancelar
+// @desc    Cancelar el aviso de un gasto mensual o anual que no se va a pagar.
+//          Body: { costoId, dia: 'AAAA-MM-DD' (día que tocaba), alcance: 'este' | 'todos', nota (opcional) }
+//          Se guarda como recordatorio completado (sin campos nuevos); borrarlo regresa el aviso. NO toca Costos.
+router.post('/gasto/cancelar', async (req, res) => {
+  try {
+    const { costoId, dia, alcance, nota } = req.body || {};
+    if (!['este', 'todos'].includes(alcance)) return res.status(400).json({ success: false, message: 'Elige si se cancela solo este aviso o todos' });
+    const aviso = (await porPagar()).find(p => String(p.plantilla._id) === String(costoId) && diaDe(p.fecha) === dia);
+    if (!aviso) return res.status(409).json({ success: false, message: 'Este aviso ya no está pendiente' });
+
+    const texto = typeof nota === 'string' ? nota.trim().slice(0, 300) : '';
+    const detalle = alcance === 'todos'
+      ? 'Ya no se avisa de este gasto hasta que se registre otro pago mensual o anual en Costos'
+      : `No se avisa del pago del ${dia.split('-').reverse().join('/')}`;
+    const r = await Recordatorio.create({
+      title: `${alcance === 'todos' ? PREFIJO_SUSPENDIDO : PREFIJO_CANCELADO}${aviso.plantilla.description}`,
+      description: texto ? `${detalle} · ${texto}` : detalle,
+      date: aviso.fecha,
+      type: 'otro',
+      priority: 'media',
+      relatedId: aviso.plantilla._id,
+      relatedModel: 'Costo',
+      status: 'completado',
+      completedAt: new Date(),
+      completadoPor: { usuario: req.user._id, nombre: req.user.name, motivo: 'manual' },
+      user: req.user._id
+    });
+    res.status(201).json({ success: true, data: r, message: 'Aviso cancelado' });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: 'Error al cancelar el aviso' });
   }
 });
 

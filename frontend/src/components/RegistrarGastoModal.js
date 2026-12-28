@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
+import { useKeyboardFormNavigation } from '../hooks/useKeyboardFormNavigation';
 import toast from 'react-hot-toast';
 import { X } from 'lucide-react';
 import { costsAPI } from '../services/api';
@@ -19,6 +20,8 @@ const RegistrarGastoModal = ({ item, onClose, onGuardado }) => {
   const [monto, setMonto] = useState(String(g.monto ?? ''));
   const [fecha, setFecha] = useState(fechaSugerida(item));
   const [guardando, setGuardando] = useState(false);
+  const formRef = useRef(null);
+  useKeyboardFormNavigation(formRef, true); // + y - del teclado numérico
 
   const guardar = async (e) => {
     e.preventDefault();
@@ -48,7 +51,7 @@ const RegistrarGastoModal = ({ item, onClose, onGuardado }) => {
       <div className="flex items-center justify-center min-h-screen px-4">
         <div className="modal-overlay" onClick={onClose} />
         <div className="relative bg-white dark:bg-dark-card rounded-lg shadow-xl w-full max-w-md" role="dialog" aria-label="Registrar pago">
-          <form onSubmit={guardar}>
+          <form ref={formRef} onSubmit={guardar}>
             <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200 dark:border-dark-border">
               <h3 className="text-lg font-medium text-gray-900 dark:text-dark-text">Registrar pago</h3>
               <button type="button" onClick={onClose} className="text-gray-400 hover:text-gray-600" aria-label="Cerrar"><X className="h-5 w-5" /></button>

@@ -9,12 +9,23 @@ import { useAuth } from '../contexts/AuthContext';
 import { useEscapeKey } from '../hooks/useEscapeKey';
 import { formatCalendarDate } from '../helpers/dateUtils';
 
+// Totales de la nota. El descuento es el de pronto pago, solo si está vigente o ya se aplicó
+const totalesNota = (cuenta) => {
+  const sinIVA = cuenta.subtotal || cuenta.montoBase || cuenta.monto || 0;
+  const iva = cuenta.hasIVA ? (cuenta.ivaAmount || 0) : 0;
+  const conIVA = sinIVA + iva;
+  const descuento = cuenta.importeExigible === undefined ? 0 : Math.max(0, conIVA - cuenta.importeExigible);
+  const pagado = (cuenta.payments || []).reduce((suma, p) => suma + (p.amount || 0), 0);
+  return { sinIVA, iva, conIVA, descuento: descuento >= 0.01 ? descuento : 0, pagado };
+};
+
 const AccountsPayable = () => {
   const { user } = useAuth();
   const [accounts, setAccounts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [ivaFilter, setIvaFilter] = useState(''); // '' = todas, 'con', 'sin'
   const [pagination, setPagination] = useState({
     page: 1,
     limit: 10,
@@ -37,11 +48,19 @@ const AccountsPayable = () => {
   const [processingPayment, setProcessingPayment] = useState(false);
   const [showPurchaseDetailModal, setShowPurchaseDetailModal] = useState(false);
   const [selectedPurchase, setSelectedPurchase] = useState(null);
+  const [cuentaDetalle, setCuentaDetalle] = useState(null); // cuenta de la compra que se está viendo
   const [loadingPurchase, setLoadingPurchase] = useState(false);
 
   useEffect(() => {
     fetchAccounts();
-  }, [pagination.page, pagination.limit, searchTerm, statusFilter]);
+  }, [pagination.page, pagination.limit, searchTerm, statusFilter, ivaFilter]);
+
+  // Al filtrar se vuelve a la página 1 y se quita la selección, para no pagar cuentas que ya no se ven
+  const alFiltrar = (cambiar) => {
+    cambiar();
+    setSelectedAccounts([]);
+    setPagination(p => ({ ...p, page: 1 }));
+  };
 
   // Manejo de ESC para cerrar modal de pago individual
   useEscapeKey(() => setShowPaymentModal(false), showPaymentModal);
@@ -63,6 +82,9 @@ const AccountsPayable = () => {
       }
       if (statusFilter) {
         params.status = statusFilter;
+      }
+      if (ivaFilter) {
+        params.iva = ivaFilter;
       }
       const response = await accountsPayableAPI.getAll(params);
       setAccounts(response.data.data);
@@ -264,6 +286,7 @@ const AccountsPayable = () => {
       return;
     }
 
+    setCuentaDetalle(account);
     setLoadingPurchase(true);
     setShowPurchaseDetailModal(true);
 
@@ -295,11 +318,24 @@ const AccountsPayable = () => {
             Gestiona los pagos a tus proveedores con descuentos por pronto pago
           </p>
         </div>
-        <div className="flex gap-3 w-full sm:w-auto">
-          <div className="w-full sm:w-48">
+        <div className="flex flex-wrap sm:flex-nowrap gap-3 w-full sm:w-auto">
+          <div className="flex-1 sm:flex-none sm:w-44">
+            <select
+              value={ivaFilter}
+              onChange={(e) => alFiltrar(() => setIvaFilter(e.target.value))}
+              className={`form-input ${ivaFilter ? 'ring-1 ring-brand-burgundy' : ''}`}
+              aria-label="Filtrar por IVA"
+            >
+              <option value="">Con y sin IVA</option>
+              <option value="con">Con IVA</option>
+              <option value="sin">Sin IVA</option>
+            </select>
+          </div>
+          <div className="flex-1 sm:flex-none sm:w-48">
             <select
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
+              aria-label="Filtrar por estado"
+              onChange={(e) => alFiltrar(() => setStatusFilter(e.target.value))}
               className="form-input"
             >
               <option value="">Todos los estados</option>
@@ -316,7 +352,7 @@ const AccountsPayable = () => {
                 type="text"
                 placeholder="Buscar cuentas..."
                 value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
+                onChange={(e) => alFiltrar(() => setSearchTerm(e.target.value))}
                 className="form-input pl-10"
               />
             </div>
@@ -334,11 +370,13 @@ const AccountsPayable = () => {
                   {selectedAccounts.length} cuenta{selectedAccounts.length !== 1 ? 's' : ''} seleccionada{selectedAccounts.length !== 1 ? 's' : ''}
                 </h3>
                 <div className="text-sm text-gray-600 dark:text-dark-textSecondary mt-1">
-                  <span>Subtotal: {formatCurrency(getSelectedAccountsSummary().subtotal)}</span>
+                  <span>Total sin IVA: {formatCurrency(getSelectedAccountsSummary().subtotal)}</span>
                   <span className="mx-2">|</span>
                   <span>IVA: {formatCurrency(getSelectedAccountsSummary().iva)}</span>
                   <span className="mx-2">|</span>
-                  <span className="font-semibold">Total: {formatCurrency(getSelectedAccountsSummary().total)}</span>
+                  <span>Total con IVA: {formatCurrency(getSelectedAccountsSummary().subtotal + getSelectedAccountsSummary().iva)}</span>
+                  <span className="mx-2">|</span>
+                  <span className="font-semibold">A pagar: {formatCurrency(getSelectedAccountsSummary().total)}</span>
                 </div>
               </div>
               <button
@@ -369,9 +407,9 @@ const AccountsPayable = () => {
                 <th>Proveedor</th>
                 <th>Número de Recibo</th>
                 <th>Factura</th>
-                <th>Subtotal</th>
+                <th>Total sin IVA</th>
                 <th>IVA</th>
-                <th>Total</th>
+                <th>Total con IVA</th>
                 <th>Saldo Pendiente</th>
                 <th>Fecha Límite Descuento</th>
                 <th>Fecha Vencimiento</th>
@@ -383,6 +421,7 @@ const AccountsPayable = () => {
               {accounts.map((account, index) => {
                 const discountStatus = getDiscountStatus(account.discountInfo);
                 const dueDateText = getDueDateText(account.dueDate, account.status);
+                const totales = totalesNota(account);
                 return (
                   <tr key={account._id} className="table-row-divider">
                     <td className="py-4">
@@ -397,14 +436,22 @@ const AccountsPayable = () => {
                     <td className="py-4">{account.proveedor?.name}</td>
                     <td className="py-4">{account.receiptNumber || '-'}</td>
                     <td className="py-4">{account.compra?.invoice || 'N/A'}</td>
-                    <td className="py-4">{formatCurrency(account.subtotal || account.montoBase || account.monto)}</td>
+                    <td className="py-4">{formatCurrency(totales.sinIVA)}</td>
                     <td className={`py-4 ${account.hasIVA ? 'text-blue-600' : 'text-gray-400 dark:text-dark-textSecondary'}`}>
                       {account.hasIVA ? formatCurrency(account.ivaAmount) : '$0.00'}
                     </td>
                     <td className="py-4 font-semibold">
-                      {formatCurrency(account.monto)}
+                      {formatCurrency(totales.conIVA)}
+                      {totales.descuento > 0 && (
+                        <div className="text-xs font-normal text-green-600">-{formatCurrency(totales.descuento)} pronto pago</div>
+                      )}
                     </td>
-                    <td className="py-4">{formatCurrency(account.saldoExigible ?? account.saldo)}</td>
+                    <td className="py-4">
+                      {formatCurrency(account.saldoExigible ?? account.saldo)}
+                      {totales.pagado > 0 && (
+                        <div className="text-xs text-gray-500 dark:text-dark-textSecondary">Pagado {formatCurrency(totales.pagado)}</div>
+                      )}
+                    </td>
                     <td className="py-4">
                       {account.discountDeadline ? (
                         <div>
@@ -494,6 +541,7 @@ const AccountsPayable = () => {
         {accounts.map((account) => {
           const discountStatus = getDiscountStatus(account.discountInfo);
           const dueDateText = getDueDateText(account.dueDate, account.status);
+          const totales = totalesNota(account);
           return (
             <div key={account._id} className="bg-white dark:bg-dark-card border border-gray-200 dark:border-dark-border rounded-lg p-4 shadow-sm">
               <div className="flex justify-between items-start mb-3">
@@ -515,8 +563,8 @@ const AccountsPayable = () => {
 
               <div className="space-y-2 text-sm">
                 <div className="flex justify-between">
-                  <span className="text-gray-600 dark:text-dark-textSecondary">Subtotal:</span>
-                  <span className="font-medium">{formatCurrency(account.subtotal || account.montoBase || account.monto)}</span>
+                  <span className="text-gray-600 dark:text-dark-textSecondary">Total sin IVA:</span>
+                  <span className="font-medium">{formatCurrency(totales.sinIVA)}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-gray-600 dark:text-dark-textSecondary">IVA:</span>
@@ -525,9 +573,21 @@ const AccountsPayable = () => {
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-gray-600 dark:text-dark-textSecondary">Total:</span>
-                  <span className="font-semibold">{formatCurrency(account.monto)}</span>
+                  <span className="text-gray-600 dark:text-dark-textSecondary">Total con IVA:</span>
+                  <span className="font-semibold">{formatCurrency(totales.conIVA)}</span>
                 </div>
+                {totales.descuento > 0 && (
+                  <div className="flex justify-between text-green-600">
+                    <span>Descuento pronto pago:</span>
+                    <span className="font-medium">-{formatCurrency(totales.descuento)}</span>
+                  </div>
+                )}
+                {totales.pagado > 0 && (
+                  <div className="flex justify-between">
+                    <span className="text-gray-600 dark:text-dark-textSecondary">Pagado:</span>
+                    <span className="font-medium">{formatCurrency(totales.pagado)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between">
                   <span className="text-gray-600 dark:text-dark-textSecondary">Saldo Pendiente:</span>
                   <span className="font-semibold text-brand-burgundy">{formatCurrency(account.saldoExigible ?? account.saldo)}</span>
@@ -633,8 +693,8 @@ const AccountsPayable = () => {
               <div className="bg-gray-50 dark:bg-dark-surface border border-gray-200 dark:border-dark-border rounded-lg p-4">
                 <div className="text-sm space-y-2">
                   <div className="flex justify-between">
-                    <span className="text-gray-600 dark:text-dark-textSecondary">Subtotal:</span>
-                    <span className="font-medium">{formatCurrency(selectedAccount.subtotal || selectedAccount.montoBase || selectedAccount.monto)}</span>
+                    <span className="text-gray-600 dark:text-dark-textSecondary">Total sin IVA:</span>
+                    <span className="font-medium">{formatCurrency(totalesNota(selectedAccount).sinIVA)}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-gray-600 dark:text-dark-textSecondary">IVA ({selectedAccount.hasIVA ? (selectedAccount.ivaRate * 100).toFixed(0) + '%' : '0%'}):</span>
@@ -643,8 +703,8 @@ const AccountsPayable = () => {
                     </span>
                   </div>
                   <div className="flex justify-between border-t border-gray-300 pt-2">
-                    <span className="font-semibold">Total Original:</span>
-                    <span className="font-semibold">{formatCurrency((selectedAccount.montoBase || selectedAccount.monto) + (selectedAccount.hasIVA ? (selectedAccount.ivaAmount || 0) : 0))}</span>
+                    <span className="font-semibold">Total con IVA:</span>
+                    <span className="font-semibold">{formatCurrency(totalesNota(selectedAccount).conIVA)}</span>
                   </div>
                   {selectedAccount.discountInfo?.available && selectedAccount.descuentoDisponible > 0 && (
                     <div className="flex justify-between text-green-600">
@@ -754,12 +814,16 @@ const AccountsPayable = () => {
                     <span className="font-medium">{selectedAccounts.length}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-gray-600 dark:text-dark-textSecondary">Subtotal:</span>
+                    <span className="text-gray-600 dark:text-dark-textSecondary">Total sin IVA:</span>
                     <span className="font-medium">{formatCurrency(getSelectedAccountsSummary().subtotal)}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-gray-600 dark:text-dark-textSecondary">IVA:</span>
                     <span className="font-medium">{formatCurrency(getSelectedAccountsSummary().iva)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-gray-600 dark:text-dark-textSecondary">Total con IVA:</span>
+                    <span className="font-medium">{formatCurrency(getSelectedAccountsSummary().subtotal + getSelectedAccountsSummary().iva)}</span>
                   </div>
                   <div className="flex justify-between border-t border-gray-300 pt-2">
                     <span className="font-semibold">Total a pagar:</span>
@@ -940,16 +1004,20 @@ const AccountsPayable = () => {
                       <h4 className="font-semibold text-gray-900 dark:text-dark-text mb-3">Resumen Económico</h4>
                       <div className="space-y-2 text-sm">
                         <div className="flex justify-between">
-                          <span className="text-gray-600 dark:text-dark-textSecondary">Subtotal:</span>
-                          <span className="font-medium">{formatCurrency(selectedPurchase.baseTotal)}</span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-gray-600 dark:text-dark-textSecondary">Descuentos:</span>
-                          <span className="font-medium text-red-600">-{formatCurrency(selectedPurchase.totalDiscount)}</span>
+                          <span className="text-gray-600 dark:text-dark-textSecondary">Total sin IVA:</span>
+                          <span className="font-medium">{formatCurrency(totalesNota(cuentaDetalle).sinIVA)}</span>
                         </div>
                         <div className="flex justify-between">
                           <span className="text-gray-600 dark:text-dark-textSecondary">IVA:</span>
-                          <span className="font-medium">{formatCurrency(selectedPurchase.totalIVA)}</span>
+                          <span className="font-medium">{formatCurrency(totalesNota(cuentaDetalle).iva)}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="font-semibold">Total con IVA:</span>
+                          <span className="font-semibold">{formatCurrency(totalesNota(cuentaDetalle).conIVA)}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-gray-600 dark:text-dark-textSecondary">Descuentos:</span>
+                          <span className="font-medium text-red-600">-{formatCurrency(selectedPurchase.totalDiscount || 0)}</span>
                         </div>
                         <div className="flex justify-between border-t border-gray-300 pt-2">
                           <span className="font-semibold">Total de la Compra:</span>

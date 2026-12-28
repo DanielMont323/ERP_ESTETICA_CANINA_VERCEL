@@ -9,11 +9,13 @@ const router = express.Router();
 // @desc    Obtener todas las cuentas por pagar
 router.get('/', authenticateToken, async (req, res) => {
   try {
-    const { proveedor, status, dueDate, search, page = 1, limit = 10 } = req.query;
+    const { proveedor, status, dueDate, search, iva, page = 1, limit = 10 } = req.query;
     let query = {};
 
     if (proveedor) query.proveedor = proveedor;
     if (status) query.status = status;
+    if (iva === 'con') query.hasIVA = true;
+    if (iva === 'sin') query.hasIVA = { $ne: true };
     if (dueDate) {
       const date = new Date(dueDate);
       const startDate = new Date(date);
