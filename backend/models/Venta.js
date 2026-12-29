@@ -141,7 +141,7 @@ const ventaSchema = new mongoose.Schema({
   }],
   saleChannel: {
     type: String,
-    enum: ['local', 'mercado_libre', 'redes_sociales'],
+    enum: ['local', 'mercado_libre', 'redes_sociales', 'anuncios'],
     required: true,
     default: 'local'
   },

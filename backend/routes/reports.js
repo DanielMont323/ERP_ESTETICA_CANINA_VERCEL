@@ -1317,7 +1317,8 @@ router.get('/export-sales', async (req, res) => {
     const channelNames = {
       'local': 'Local comercial',
       'mercado_libre': 'Mercado Libre',
-      'redes_sociales': 'Redes sociales'
+      'redes_sociales': 'Redes sociales',
+      'anuncios': 'Anuncios'
     };
 
     ventas.forEach(venta => {

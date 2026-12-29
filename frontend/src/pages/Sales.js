@@ -2928,7 +2928,7 @@ const Sales = () => {
                       const forzado = employeeDiscountApplied || saleChannel !== 'local' || !!notes.trim() || useCustomCommission || (!anticipoFuera && !!anticipo);
                       const abierto = masOpciones || forzado;
                       const resumen = [
-                        saleChannel === 'mercado_libre' ? 'Mercado Libre' : saleChannel === 'redes_sociales' ? 'Redes sociales' : 'Local',
+                        saleChannel === 'mercado_libre' ? 'Mercado Libre' : saleChannel === 'redes_sociales' ? 'Redes sociales' : saleChannel === 'anuncios' ? 'Anuncios' : 'Local',
                         employeeDiscountApplied ? 'desc. empleado' : null,
                         !anticipoFuera && anticipo ? 'con anticipo' : null,
                         notes.trim() ? 'con notas' : null
@@ -2962,6 +2962,7 @@ const Sales = () => {
                               <option value="local">Local comercial</option>
                               <option value="mercado_libre">Mercado Libre</option>
                               <option value="redes_sociales">Redes Sociales</option>
+                              <option value="anuncios">Anuncios</option>
                             </select>
                           </div>
 
@@ -3698,6 +3699,7 @@ const Sales = () => {
                         <option value="local">Local comercial</option>
                         <option value="mercado_libre">Mercado Libre</option>
                         <option value="redes_sociales">Redes Sociales</option>
+                        <option value="anuncios">Anuncios</option>
                       </select>
                     </div>
 

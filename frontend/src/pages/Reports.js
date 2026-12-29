@@ -233,7 +233,8 @@ const Reports = () => {
     const names = {
       'local': 'Local comercial',
       'mercado_libre': 'Mercado Libre',
-      'redes_sociales': 'Redes sociales'
+      'redes_sociales': 'Redes sociales',
+      'anuncios': 'Anuncios'
     };
     return names[channel] || channel;
   };
