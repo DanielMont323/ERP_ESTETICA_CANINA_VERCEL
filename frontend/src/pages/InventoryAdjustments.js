@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import toast from 'react-hot-toast';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, useLocation, useNavigate } from 'react-router-dom';
 import { inventoryAPI, productsAPI, suppliersAPI } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 import Autocomplete from '../components/Autocomplete';
@@ -36,6 +36,8 @@ const InventoryAdjustments = () => {
   const { user } = useAuth();
   const [searchParams] = useSearchParams();
   const productoDeLaUrl = searchParams.get('producto'); // viene del botón "Ajuste de inventario" en Productos
+  const location = useLocation();
+  const navigate = useNavigate();
   const [producto, setProducto] = useState(null);
   const [opcion, setOpcion] = useState('conteo');
   const [cantidad, setCantidad] = useState('');
@@ -167,6 +169,12 @@ const InventoryAdjustments = () => {
       };
       const r = editando ? await inventoryAPI.updateAdjustment(editando._id, datos) : await inventoryAPI.createAdjustment(datos);
       toast.success(r.data.message);
+      // Si vino de Productos a ajustar este producto, ya guardado regresa a la lista donde estaba.
+      // "replace": con el botón Atrás no se vuelve a este formulario y no se repite el ajuste.
+      if (!editando && productoDeLaUrl && productoDeLaUrl === String(producto._id)) {
+        navigate('/products', { replace: true, state: { ajustado: String(producto._id), vista: location.state?.vista } });
+        return;
+      }
       setProducto(p => ({ ...p, stock: r.data.data.stockDespues }));
       limpiar();
       cargarHistorial();

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { productsAPI, productCategoriesAPI, suppliersAPI } from '../services/api';
 import toast from 'react-hot-toast';
 import { alDobleClic, TITULO_DOBLE_CLIC } from '../helpers/dobleClic';
@@ -27,14 +27,21 @@ const Products = () => {
   const { user } = useAuth();
   const userRole = user?.role || 'user';
   const navigate = useNavigate();
-  // Abre Ajustes de inventario con este producto ya seleccionado (solo administradores)
-  const irAjuste = (product) => navigate(`/inventory-adjustments?producto=${product._id}`);
+  const location = useLocation();
+  // Al volver de Ajustes de inventario: { ajustado: id del producto, vista: búsqueda, filtros y página que tenía }
+  const [vuelta, setVuelta] = useState(() => (location.state?.ajustado ? location.state : null));
+  const vistaInicial = vuelta?.vista || {};
+  // Abre Ajustes de inventario con este producto ya seleccionado (solo administradores).
+  // Se lleva cómo estaba la lista para regresar igual después de guardar.
+  const irAjuste = (product) => navigate(`/inventory-adjustments?producto=${product._id}`, {
+    state: { vista: { searchTerm, filter, proveedorFiltro, showInactive, page: pagination.page, limit: pagination.limit } }
+  });
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [showInactive, setShowInactive] = useState(false);
+  const [searchTerm, setSearchTerm] = useState(vistaInicial.searchTerm || '');
+  const [showInactive, setShowInactive] = useState(!!vistaInicial.showInactive);
   const [showDeleted, setShowDeleted] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
@@ -54,14 +61,21 @@ const Products = () => {
     expirationDate: '',
     isPerishable: false
   });
-  const [filter, setFilter] = useState('all');
-  const [proveedorFiltro, setProveedorFiltro] = useState(''); // '' = todos los proveedores
+  const [filter, setFilter] = useState(vistaInicial.filter || 'all');
+  const [proveedorFiltro, setProveedorFiltro] = useState(vistaInicial.proveedorFiltro || ''); // '' = todos los proveedores
   const [pagination, setPagination] = useState({
-    page: 1,
-    limit: 50,
+    page: vistaInicial.page || 1,
+    limit: vistaInicial.limit || 50,
     total: 0,
     pages: 0
   });
+  // Producto recién ajustado: se marca en la lista hasta que se cambie la búsqueda, un filtro o la página
+  const mismaVista = !!vuelta && !showDeleted && searchTerm === (vistaInicial.searchTerm || '')
+    && filter === (vistaInicial.filter || 'all') && proveedorFiltro === (vistaInicial.proveedorFiltro || '')
+    && showInactive === !!vistaInicial.showInactive;
+  const ajustadoId = mismaVista ? vuelta.ajustado : null;
+  const [ajustado, setAjustado] = useState(null);
+  const yaSeMostro = useRef(false);
   const nameInputRef = useRef(null);
   const formRef = useRef(null);
 
@@ -89,6 +103,31 @@ const Products = () => {
     }, 300);
     return () => clearTimeout(debounceTimer);
   }, [searchTerm, filter, proveedorFiltro]);
+
+  // El aviso de Ajustes ya se leyó: se quita para que al recargar la página no se repita
+  useEffect(() => {
+    if (location.state?.ajustado) navigate('/products', { replace: true, state: null });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Datos al día del producto ajustado, por si con el stock nuevo ya no cumple el filtro (ej. Agotados)
+  useEffect(() => {
+    if (!ajustadoId) { setAjustado(null); return undefined; }
+    let vigente = true;
+    productsAPI.getById(ajustadoId)
+      .then(r => { if (vigente) setAjustado(r.data.data); })
+      .catch(() => { if (vigente) setAjustado(null); });
+    return () => { vigente = false; };
+  }, [ajustadoId, products]);
+
+  // Lleva la pantalla al producto ajustado, una sola vez
+  useEffect(() => {
+    if (!ajustadoId || yaSeMostro.current || loading) return;
+    const fila = [...document.querySelectorAll(`[data-producto="${ajustadoId}"]`)].find(el => el.offsetParent !== null);
+    if (!fila) return;
+    yaSeMostro.current = true;
+    fila.scrollIntoView({ block: 'center' });
+  }, [ajustadoId, ajustado, products, loading]);
 
   // Listener para evento personalizado de F2 contextual (nuevo producto)
   useEffect(() => {
@@ -153,7 +192,9 @@ const Products = () => {
         }
         const response = await productsAPI.getAll(params);
         setProducts(response.data.data);
-        setPagination(response.data.pagination || pagination);
+        const pag = response.data.pagination || pagination;
+        // Si la página que se tenía abierta ya no existe (el ajuste sacó al último producto del filtro), va a la última
+        setPagination(vuelta && pag.pages > 0 && pag.page > pag.pages ? { ...pag, page: pag.pages } : pag);
       }
     } catch (error) {
       toast.error('Error al cargar productos');
@@ -321,11 +362,15 @@ const Products = () => {
     });
   };
 
-  const filteredProducts = products.filter(product => {
+  const productosDelFiltro = products.filter(product => {
     const matchesActive = showInactive && userRole === 'admin' ? true : product.isActive;
     const matchesOutOfStock = filter === 'out-of-stock' ? product.stock === 0 : true;
     return matchesActive && matchesOutOfStock;
   });
+  // Si el producto ajustado ya no entra en el filtro, se muestra hasta arriba para que no "desaparezca"
+  const filteredProducts = ajustadoId && ajustado && !productosDelFiltro.some(p => p._id === ajustadoId)
+    ? [ajustado, ...productosDelFiltro]
+    : productosDelFiltro;
 
   const formatCurrency = (amount) => {
     return new Intl.NumberFormat('es-MX', {
@@ -505,9 +550,10 @@ const Products = () => {
                   : product.price;
                 const margen = product.margin !== null && product.margin !== undefined ? parseFloat(product.margin) : null;
                 return (
-                  <tr key={product._id} className="table-row-divider cursor-pointer" onDoubleClick={alDobleClic(() => { if (!showDeleted) handleEdit(product); })} title={showDeleted ? undefined : TITULO_DOBLE_CLIC}>
+                  <tr key={product._id} data-producto={product._id} className={`table-row-divider cursor-pointer ${product._id === ajustadoId ? 'bg-yellow-50 dark:bg-dark-surface ring-2 ring-inset ring-brand-burgundy' : ''}`} onDoubleClick={alDobleClic(() => { if (!showDeleted) handleEdit(product); })} title={showDeleted ? undefined : TITULO_DOBLE_CLIC}>
                     <td>
                       <p className="font-medium text-gray-900 dark:text-dark-text line-clamp-2" title={product.name}>{product.name}</p>
+                      {product._id === ajustadoId && <span className="badge badge-success">Recién ajustado</span>}
                       <p className="text-xs text-gray-500 dark:text-dark-textSecondary truncate" title={`${product.sku || 'Sin SKU'} · ${product.supplier?.name || 'Sin proveedor'}`}>
                         {product.sku || 'Sin SKU'} · {product.supplier?.name || 'Sin proveedor'}
                       </p>
@@ -609,7 +655,7 @@ const Products = () => {
             const stockStatus = getStockStatus(product);
             const expirationStatus = getExpirationStatus(product);
             return (
-              <div key={product._id} className="card">
+              <div key={product._id} data-producto={product._id} className={`card ${product._id === ajustadoId ? 'ring-2 ring-brand-burgundy' : ''}`}>
                 <div className="card-body">
                   {/* Primary Info - Product Name */}
                   <div className="mb-4">
@@ -618,6 +664,7 @@ const Products = () => {
                       {product.name}
                     </p>
                     <p className="text-sm text-gray-500 dark:text-dark-textSecondary">SKU: {product.sku}</p>
+                    {product._id === ajustadoId && <span className="badge badge-success mt-1">Recién ajustado</span>}
                   </div>
 
                   {/* Secondary Info - Category and Stock */}
@@ -726,8 +773,8 @@ const Products = () => {
           <div className="border-t border-gray-200 dark:border-dark-border p-4 bg-gray-50 dark:bg-dark-surface">
             <Pagination
               pagination={pagination}
-              onPageChange={(page) => setPagination({ ...pagination, page })}
-              onLimitChange={(limit) => setPagination({ ...pagination, limit, page: 1 })}
+              onPageChange={(page) => { setVuelta(null); setPagination({ ...pagination, page }); }}
+              onLimitChange={(limit) => { setVuelta(null); setPagination({ ...pagination, limit, page: 1 }); }}
             />
           </div>
         )}
