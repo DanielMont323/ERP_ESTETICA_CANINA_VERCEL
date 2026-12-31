@@ -148,8 +148,10 @@ describe('gastos por pagar', () => {
 
   test('sale en la bandeja como gasto con los datos para registrarlo', async () => {
     const hoy = new Date(Date.now() - 7 * 3600000).toISOString().slice(0, 10);
-    const base = new Date(D(hoy).getTime());
-    base.setUTCMonth(base.getUTCMonth() - 1);
+    // Un mes antes; si ese mes no tiene el día 29, 30 o 31, su último día
+    const base = D(hoy);
+    base.setUTCDate(0);
+    base.setUTCDate(Math.min(base.getUTCDate(), Number(hoy.slice(8))));
     await costo({ date: base });
     const res = await bandeja();
     expect(res.status).toBe(200);
